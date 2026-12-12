@@ -1,0 +1,238 @@
+// HUD: stars, clock, health, minimap, weapon wheel, messages.
+import { G } from './engine.js';
+import { W } from './world.js';
+import { wanted } from './police.js';
+import { WEAPONS } from './people.js';
+
+const $ = (id) => document.getElementById(id);
+const el = { armor: $('armor'), armorbar: $('armorbar'), cashdelta: $('cashdelta'), savetag: $('savetag'), stars: $('stars'), clock: $('clock'), hp: $('hp'), carhpbar: $('carhpbar'), carhp: $('carhp'), weapon: $('weapon'), cash: $('cash'), district: $('district'), speed: $('speed'), toast: $('toast'), center: $('center'), prompt: $('prompt'), arrestbar: $('arrestbar'), arrest: $('arrest'), wheel: $('wheel') };
+const last = {};
+function set(k, prop, v) { if (last[k + prop] !== v) { last[k + prop] = v; if (prop === 'html') el[k].innerHTML = v; else el[k].style[prop] = v; } }
+
+let toastT = 0, deltaT = 0, deltaSum = 0, saveT = 0;
+// '+$200' / '-$50' under the cash counter; quick repeats add up
+export function cashDelta(n) {
+  if (deltaT <= 0) deltaSum = 0;
+  deltaSum += n; deltaT = 2;
+  el.cashdelta.textContent = (deltaSum >= 0 ? '+$' : '-$') + Math.abs(deltaSum);
+  el.cashdelta.className = deltaSum >= 0 ? 'up' : 'down'; el.cashdelta.style.opacity = 1;
+}
+export function savedFlash() { el.savetag.style.opacity = 1; saveT = 1.6; }
+// weapon icon, drawn in chunky pixels
+const wi = $('wicon').getContext('2d');
+let lastIcon = -1;
+function drawIcon(w) {
+  if (w === lastIcon) return; lastIcon = w;
+  const c = wi; c.clearRect(0, 0, 48, 24);
+  const R = (x, y, ww, hh, col) => { c.fillStyle = col; c.fillRect(x, y, ww, hh); };
+  const K = '#120c1c', M = '#9aa3ad', D = '#4a4f57', Wd = '#8a5a34';
+  if (w === 0) { // fist
+    R(16, 6, 16, 12, K); R(17, 7, 14, 10, '#e0a878'); for (let k = 0; k < 4; k++) R(18 + k * 3, 7, 1, 5, '#b77d52'); R(14, 12, 4, 6, K); R(15, 13, 3, 4, '#e0a878');
+  } else if (w === 1) { // pistol
+    R(12, 6, 24, 7, K); R(13, 7, 22, 5, M); R(13, 7, 22, 1, '#d0d7de'); R(14, 12, 8, 9, K); R(15, 12, 6, 8, D); R(22, 12, 4, 4, K);
+  } else if (w === 2) { // smg
+    R(6, 7, 34, 7, K); R(7, 8, 32, 5, D); R(7, 8, 32, 1, M); R(39, 9, 4, 3, K); R(18, 13, 5, 9, K); R(19, 13, 3, 8, '#2a2d33'); R(10, 13, 6, 5, K); R(2, 8, 5, 4, K);
+  } else { // shotgun
+    R(4, 8, 40, 5, K); R(5, 9, 38, 3, M); R(5, 9, 38, 1, '#d0d7de'); R(22, 12, 12, 4, K); R(23, 12, 10, 3, Wd); R(2, 10, 10, 8, K); R(3, 11, 8, 6, Wd);
+  }
+}
+let pauseOn = false;
+export function showPause(on, statsHtml, note) {
+  pauseOn = on; $('pause').style.display = on ? 'flex' : 'none';
+  if (on) { $('statspanel').innerHTML = statsHtml; $('pausenote').textContent = note || ''; }
+}
+export function isPaused() { return pauseOn; }
+export function toast(msg, t = 2.5) { el.toast.textContent = msg; el.toast.style.opacity = 1; toastT = t; }
+let districtT = 0;
+export function district(name) { el.district.textContent = name; el.district.style.opacity = 1; districtT = 3; }
+export function center(msg) { el.center.textContent = msg; el.center.style.opacity = msg ? 1 : 0; }
+
+// radar: a pre-drawn map of the island, shown as a circle centred on the player
+const mm = $('minimap'), mx = mm.getContext('2d');
+const L = W.land, PAD = 40, PX = 1.6; // map pixels per world unit
+const toM = (x, z) => [(x - L.minX + PAD) * PX, (z - L.minZ + PAD) * PX];
+let bg = null;
+function buildBg() {
+  bg = document.createElement('canvas');
+  bg.width = (L.maxX - L.minX + PAD * 2) * PX; bg.height = (L.maxZ - L.minZ + PAD * 2) * PX;
+  const c = bg.getContext('2d');
+  c.fillStyle = '#2b7fb0'; c.fillRect(0, 0, bg.width, bg.height);
+  // shallows, then sand, following the real coastline
+  const poly = (pts, grow, col) => { c.beginPath(); pts.forEach(([x, z], i) => { const [mx2, mz2] = toM(x, z); i ? c.lineTo(mx2, mz2) : c.moveTo(mx2, mz2); }); c.closePath(); c.fillStyle = col; if (grow) { c.lineWidth = grow; c.strokeStyle = col; c.lineJoin = 'round'; c.stroke(); } c.fill(); };
+  for (const pts of [W.coast, W.islet.pts]) poly(pts, 14, '#3f9ac6');
+  for (const pts of [W.coast, W.islet.pts]) poly(pts, 0, '#e8d6a0');
+  { const P = W.pier, [px0, pz0] = toM(P.x0, P.z0), [px1, pz1] = toM(P.x1, P.z1); c.fillStyle = '#a07a52'; c.fillRect(px0, pz0, px1 - px0, pz1 - pz0); }
+  let [x0, z0] = toM(W.xs[0] - 11, W.zs[0] - 11), [x1, z1] = toM(W.xs[W.NX - 1] + 11, W.zs[W.NZ - 1] + 10);
+  c.fillStyle = '#7fb06a'; c.fillRect(x0, z0, x1 - x0, z1 - z0);
+  c.fillStyle = '#3b3a45';
+  for (const n of W.nodes) {
+    const [nx, nz] = toM(n.x - W.RW / 2, n.z - W.RW / 2); c.fillRect(nx, nz, W.RW * PX, W.RW * PX);
+    for (const [d, m] of [['E', 1], ['S', 0]]) {
+      if (!n.arms[d]) continue;
+      const o = d === 'E' ? W.nodes[n.id + W.NZ] : W.nodes[n.id + 1];
+      const [ax, az] = toM(Math.min(n.x, o.x) - W.RW / 2, Math.min(n.z, o.z) - W.RW / 2);
+      c.fillRect(ax, az, (Math.abs(o.x - n.x) + W.RW) * PX, (Math.abs(o.z - n.z) + W.RW) * PX); void m;
+    }
+  }
+  const col = { houses: '#b7d79a', shops: '#f2c18a', down: '#b9bccd', park: '#5fae5a', parking: '#9a9aa6', gas: '#ef8a7a', trailers: '#d8bf90', ind: '#a8a090', police: '#8fa8e0', hospital: '#f3f3f6', motel: '#f6c7a5' };
+  for (const b of W.blocks) { const [bx, bz] = toM(b.minX, b.minZ); c.fillStyle = col[b.type] || '#ccc'; c.fillRect(bx, bz, (b.maxX - b.minX) * PX, (b.maxZ - b.minZ) * PX); }
+  for (const a of W.aabbs) { if (a.h < 2.5) continue; const [ax, az] = toM(a.minX, a.minZ); c.fillStyle = '#00000022'; c.fillRect(ax, az, (a.maxX - a.minX) * PX, (a.maxZ - a.minZ) * PX); }
+  const icon = (p, t, bgc) => { if (!p) return; const [ix, iz] = toM(p.x, p.z); c.fillStyle = bgc; c.fillRect(ix - 7, iz - 7, 14, 14); c.fillStyle = '#fff'; c.font = 'bold 11px monospace'; c.textAlign = 'center'; c.fillText(t, ix, iz + 4); };
+  icon(W.landmarks.police, 'P', '#24457e'); icon(W.landmarks.hospital, '+', '#e63946');
+  icon(W.landmarks.lighthouse, '^', '#d62828'); icon(W.landmarks.pier, 'O', '#ff8fab'); icon(W.landmarks.islet, '?', '#2a9d8f');
+  // services you can walk into
+  const SVC = { BOUTIQUE: ['C', '#c9184a'], SURF: ['C', '#c9184a'], GUNS: ['G', '#3a3a44'], BANK: ['$', '#2a9d8f'], CASINO: ['7', '#9d4edd'], BAR: ['B', '#7b2cbf'], CLUB: ['♪', '#f72585'], KARAOKE: ['♪', '#f72585'], AUTO: ['W', '#f77f00'], PHARMACY: ['+', '#2a9d8f'], DINER: ['F', '#e85d04'], TACOS: ['F', '#e85d04'], PIZZA: ['F', '#e85d04'], BURGERS: ['F', '#e85d04'], DONUTS: ['F', '#e85d04'], CAFE: ['F', '#e85d04'], SAFEHOUSE: ['H', '#ffb703'], 'GAS MART': ['S', '#d62828'], MARKET: ['S', '#d62828'], LIQUOR: ['S', '#d62828'] };
+  for (const d of W.doors || []) { const v = SVC[d.it.name]; if (v) icon(d, v[0], v[1]); }
+}
+// full-screen map with waypoint
+const big = $('bigmap'), bx = big.getContext('2d');
+export let mapOpen = false;
+let bS = 1, bOX = 0, bOY = 0;
+export function showBigMap(on) { mapOpen = on; big.style.display = on ? 'block' : 'none'; if (on) drawBigMap(); }
+export function bigMapToWorld(sx, sy) { return { x: (sx - bOX) / bS / PX + L.minX - PAD, z: (sy - bOY) / bS / PX + L.minZ - PAD }; }
+function routeLine(c, pts, map, w) {
+  if (!pts || pts.length < 2) return;
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  for (const [col, lw] of [['#120c1c', w + 3], ['#c86cff', w]]) {
+    c.strokeStyle = col; c.lineWidth = lw; c.beginPath();
+    pts.forEach((p, i) => { const [x, z] = map(p.x, p.z); if (i) c.lineTo(x, z); else c.moveTo(x, z); });
+    c.stroke();
+  }
+}
+function pin(c, x, z, r) { c.fillStyle = '#c86cff'; c.strokeStyle = '#120c1c'; c.lineWidth = 2; c.beginPath(); c.arc(x, z - r, r, 0, Math.PI * 2); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.fillRect(x - r * 0.3, z - r * 1.3, r * 0.6, r * 0.6); }
+export function drawBigMap() {
+  if (!bg) buildBg();
+  big.width = innerWidth; big.height = innerHeight;
+  bS = Math.min((innerWidth - 60) / bg.width, (innerHeight - 110) / bg.height);
+  bOX = (innerWidth - bg.width * bS) / 2; bOY = (innerHeight - bg.height * bS) / 2 + 20;
+  bx.fillStyle = '#0d0a14'; bx.fillRect(0, 0, big.width, big.height);
+  bx.imageSmoothingEnabled = false;
+  bx.drawImage(bg, bOX, bOY, bg.width * bS, bg.height * bS);
+  const map = (x, z) => { const [a, b] = toM(x, z); return [bOX + a * bS, bOY + b * bS]; };
+  bx.font = 'bold 13px monospace'; bx.textAlign = 'center';
+  for (const dd of G.districts || []) { const [lx, lz] = map(dd.x, dd.z); bx.fillStyle = '#120c1ccc'; bx.fillText(dd.name, lx + 1, lz + 1); bx.fillStyle = '#ffffff'; bx.fillText(dd.name, lx, lz); }
+  routeLine(bx, G.gps, map, 4);
+  if (G.waypoint) { const [wx, wz] = map(G.waypoint.x, G.waypoint.z); pin(bx, wx, wz, 9); }
+  const pl = G.interior ? G.interior.door : G.playerCar || G.player, [px, pz] = map(pl.x, pl.z), a = G.playerCar ? G.playerCar.a : G.player.yaw;
+  bx.save(); bx.translate(px, pz); bx.rotate(-a + Math.PI);
+  bx.fillStyle = '#fff'; bx.strokeStyle = '#120c1c'; bx.lineWidth = 2;
+  bx.beginPath(); bx.moveTo(0, -10); bx.lineTo(7, 8); bx.lineTo(0, 4); bx.lineTo(-7, 8); bx.closePath(); bx.stroke(); bx.fill(); bx.restore();
+  bx.fillStyle = '#fff'; bx.font = '20px monospace'; bx.textAlign = 'center';
+  bx.fillText('SUNFALL KEY', innerWidth / 2, 34);
+  bx.font = '14px monospace'; bx.fillStyle = '#cfc6e6';
+  bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  M close     G guns  F food  S store  $ bank  7 casino  W garage  H home', innerWidth / 2, innerHeight - 18);
+}
+function drawMinimap() {
+  if (!bg) buildBg();
+  const S = mm.width, R = S / 2;
+  const pl = G.interior ? G.interior.door : G.playerCar || G.player; const [px, pz] = toM(pl.x, pl.z);
+  mx.save();
+  mx.clearRect(0, 0, S, S);
+  mx.beginPath(); mx.arc(R, R, R, 0, Math.PI * 2); mx.clip();
+  mx.drawImage(bg, px - R, pz - R, S, S, 0, 0, S, S);
+  const dot = (x, z, col, r = 2) => { const [ax, az] = toM(x, z); const dx = ax - px + R, dz = az - pz + R; if (Math.hypot(dx - R, dz - R) > R - 3) return; mx.fillStyle = col; mx.fillRect(dx - r, dz - r, r * 2, r * 2); };
+  const rmap = (x, z) => { const [ax, az] = toM(x, z); return [ax - px + R, az - pz + R]; };
+  routeLine(mx, G.gps, rmap, 3);
+  if (G.waypoint) {
+    let [wx, wz] = rmap(G.waypoint.x, G.waypoint.z); const d = Math.hypot(wx - R, wz - R);
+    if (d > R - 12) { wx = R + ((wx - R) / d) * (R - 12); wz = R + ((wz - R) / d) * (R - 12); }
+    pin(mx, wx, wz + 6, 6);
+  }
+  for (const c of G.cars) if (c.isCopUnit && !c.wreck) dot(c.x, c.z, c.siren ? (Math.floor(G.time * 6) % 2 ? '#ff2030' : '#2050ff') : '#2050ff', 3);
+  for (const p of G.peds) if (p.isCop && !p.dead) dot(p.x, p.z, '#2050ff', 2);
+  // player arrow
+  const a = G.playerCar ? G.playerCar.a : G.player.yaw;
+  mx.translate(R, R); mx.rotate(-a + Math.PI);
+  mx.fillStyle = '#fff'; mx.strokeStyle = '#120c1c'; mx.lineWidth = 2;
+  mx.beginPath(); mx.moveTo(0, -7); mx.lineTo(5, 6); mx.lineTo(0, 3); mx.lineTo(-5, 6); mx.closePath(); mx.stroke(); mx.fill();
+  mx.restore();
+  // wanted ring
+  if (wanted.stars > 0) { mx.strokeStyle = Math.floor(G.time * 4) % 2 ? '#ff3040' : '#3060ff'; mx.lineWidth = 4; mx.beginPath(); mx.arc(R, R, R - 2, 0, Math.PI * 2); mx.stroke(); }
+}
+
+// crosshair that opens up with spread and movement, plus hit markers
+const xh = $('xhair'), xc = xh.getContext('2d');
+let open = 0;
+function drawCrosshair(dt) {
+  const S = xh.width, C = S / 2;
+  xh.style.left = G.mouse.sx - C + 'px'; xh.style.top = G.mouse.sy - C + 'px';
+  xc.clearRect(0, 0, S, S);
+  if (G.state !== 'play' || mapOpen) return;
+  const w = WEAPONS[G.weapon], p = G.player;
+  const mv = G.playerCar ? 1.6 : Math.min(1, Math.hypot(p.vx, p.vz) / 8);
+  const want = 5 + (w.spread ? w.spread * 90 : 0) * (1 + mv) + (p.cool > 0 ? 4 : 0);
+  open += (want - open) * Math.min(1, dt * 12);
+  const ln = 6, col = G.reloadT > 0 ? '#ffd23f' : '#ffffff';
+  for (const [col2, lw] of [['#120c1c', 4], [col, 2]]) {
+    xc.strokeStyle = col2; xc.lineWidth = lw; xc.beginPath();
+    xc.moveTo(C - open - ln, C); xc.lineTo(C - open, C); xc.moveTo(C + open, C); xc.lineTo(C + open + ln, C);
+    xc.moveTo(C, C - open - ln); xc.lineTo(C, C - open); xc.moveTo(C, C + open); xc.lineTo(C, C + open + ln);
+    xc.stroke();
+  }
+  xc.fillStyle = col; xc.fillRect(C - 1, C - 1, 2, 2);
+  if (G.reloadT > 0 && w.reload) {
+    xc.strokeStyle = '#ffd23f'; xc.lineWidth = 3; xc.beginPath(); xc.arc(C, C, open + ln + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - G.reloadT / w.reload)); xc.stroke();
+  }
+  const hm = G.hitMark;
+  if (hm && hm.t > 0) {
+    hm.t -= dt;
+    const r0 = 7, r1 = hm.kill ? 15 : 12;
+    xc.strokeStyle = hm.kill ? '#ff3b3b' : hm.car ? '#bbbbbb' : '#ffffff'; xc.lineWidth = hm.head ? 3 : 2;
+    xc.beginPath();
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { xc.moveTo(C + sx * r0, C + sz * r0); xc.lineTo(C + sx * r1, C + sz * r1); }
+    xc.stroke();
+  }
+}
+
+// weapon wheel
+const wc = el.wheel.getContext('2d');
+export function showWheel(on) { el.wheel.style.display = on ? 'block' : 'none'; }
+export function wheelPick(dx, dy) {
+  if (Math.hypot(dx, dy) < 20) return -1;
+  const a = Math.atan2(dx, -dy); // 0 = up, clockwise
+  return ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4;
+}
+export function drawWheel(sel) {
+  const s = 180, c = s / 2; wc.clearRect(0, 0, s, s);
+  for (let i = 0; i < 4; i++) {
+    const a0 = -Math.PI / 2 + (i - 0.5) * (Math.PI / 2), a1 = a0 + Math.PI / 2;
+    wc.beginPath(); wc.moveTo(c, c); wc.arc(c, c, 84, a0, a1); wc.closePath();
+    wc.fillStyle = i === sel ? '#ffd23fdd' : '#120c1ccc'; wc.fill(); wc.strokeStyle = '#120c1c'; wc.lineWidth = 3; wc.stroke();
+    const am = (a0 + a1) / 2; const tx = c + Math.cos(am) * 52, ty = c + Math.sin(am) * 52;
+    wc.fillStyle = i === sel ? '#120c1c' : '#fff'; wc.font = 'bold 12px monospace'; wc.textAlign = 'center';
+    if (!G.owned[i]) { wc.fillStyle = '#6b6580'; wc.fillText(WEAPONS[i].name, tx, ty); wc.fillText('LOCKED', tx, ty + 13); continue; }
+    wc.fillText(WEAPONS[i].name, tx, ty);
+    if (i > 0) wc.fillText(G.mag[i] + G.ammo[i] + '', tx, ty + 13);
+  }
+  wc.beginPath(); wc.arc(c, c, 22, 0, Math.PI * 2); wc.fillStyle = '#120c1c'; wc.fill();
+}
+
+let mmT = 0;
+export function updateHUD(dt) {
+  let s = '';
+  for (let i = 1; i <= 6; i++) s += `<span class="${i <= wanted.stars ? 'on' : 'off'}">★</span>`;
+  set('stars', 'html', s);
+  el.stars.classList.toggle('blink', wanted.blink);
+  const h = Math.floor(G.tod), m = Math.floor((G.tod % 1) * 60);
+  set('clock', 'html', `${String(h).padStart(2, '0')}:${String(m - (m % 5)).padStart(2, '0')}`);
+  const hp = Math.max(0, G.player.hp);
+  set('hp', 'width', hp + '%'); set('hp', 'background', hp > 50 ? '#4cd964' : hp > 25 ? '#ffcc00' : '#ff3b30');
+  set('armor', 'width', Math.max(0, G.armor || 0) + '%'); set('armorbar', 'opacity', G.armor > 0 ? '1' : '0.35');
+  const car = G.playerCar;
+  set('carhpbar', 'display', car ? 'block' : 'none');
+  if (car) set('carhp', 'width', Math.max(0, (car.hp / car.maxHp) * 100) + '%');
+  set('speed', 'html', car ? `${Math.round(car.speed * 4.2)}<small> KM/H</small>` : '');
+  const w = WEAPONS[G.weapon];
+  set('weapon', 'html', G.weapon ? `${w.name}<br><span class="ammo">${G.reloadT > 0 ? 'RELOAD' : G.mag[G.weapon] + '<span style="color:#fff;font-size:15px"> / ' + G.ammo[G.weapon] + '</span>'}</span>` : w.name);
+  drawIcon(G.weapon);
+  drawCrosshair(dt);
+  set('cash', 'html', '$' + String(G.cash).padStart(7, '0').replace(/^0+(?=\d)/, (z) => '<span style="opacity:.35">' + z + '</span>'));
+  if (deltaT > 0) { deltaT -= dt; if (deltaT <= 0) el.cashdelta.style.opacity = 0; }
+  if (saveT > 0) { saveT -= dt; if (saveT <= 0) el.savetag.style.opacity = 0; }
+  if (districtT > 0) { districtT -= dt; if (districtT <= 0) el.district.style.opacity = 0; }
+  set('arrestbar', 'display', G.arrest > 0.05 ? 'block' : 'none');
+  set('arrest', 'width', Math.min(100, (G.arrest / 1.8) * 100) + '%');
+  set('prompt', 'html', G.promptText || '');
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) el.toast.style.opacity = 0; }
+  mmT -= dt; if (mmT <= 0) { mmT = 0.05; drawMinimap(); }
+}

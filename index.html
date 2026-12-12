@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sunfall Key</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{--ink:#120c1c;--sun:#ffd23f;--cash:#6dff8f;--hp:#4cd964;--armor:#5ab4ff;--hot:#ff3d6e}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0e2a;font-family:"Courier New",monospace;cursor:crosshair;user-select:none}
+  #game canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+  .px{font-weight:900;color:#fff;text-shadow:2px 0 var(--ink),-2px 0 var(--ink),0 2px var(--ink),0 -2px var(--ink),2px 2px var(--ink),-2px -2px var(--ink),2px -2px var(--ink),-2px 2px var(--ink);letter-spacing:1px}
+  .big{font-family:Impact,"Haettenschweiler","Arial Narrow Bold","Franklin Gothic Bold",sans-serif;font-weight:400;letter-spacing:2px}
+  #hud{position:fixed;inset:0;pointer-events:none}
+  /* top right: clock, weapon card, cash, stars */
+  #topright{position:absolute;top:14px;right:18px;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+  #clock{font-size:30px}
+  #weaponcard{display:flex;align-items:center;gap:10px;margin-top:2px}
+  #wicon{width:96px;height:48px;image-rendering:pixelated;background:linear-gradient(#ffffff22,#ffffff08);border:3px solid var(--ink);border-radius:6px}
+  #weapon{font-size:18px;text-align:right;line-height:1.15}
+  #weapon .ammo{color:var(--sun);font-size:22px}
+  #cash{font-size:40px;color:var(--cash);margin-top:2px}
+  #cashdelta{font-size:24px;height:28px;opacity:0;transition:opacity .4s}
+  #cashdelta.up{color:var(--cash)} #cashdelta.down{color:var(--hot)}
+  #stars{font-size:34px;letter-spacing:3px;margin-top:-4px}
+  #stars .off{color:#3b355088}
+  #stars .on{color:var(--sun)}
+  #stars.blink .on{animation:blink .5s steps(1) infinite}
+  @keyframes blink{50%{color:#3b3550}}
+  /* bottom left: radar with health + armor bars underneath */
+  #radar{position:absolute;left:18px;bottom:18px;width:200px}
+  #minimap{display:block;width:190px;height:190px;border:5px solid var(--ink);border-radius:50%;background:#2a6f97;box-shadow:0 0 0 3px #ffffff40,0 6px 0 var(--ink)}
+  #bars{display:flex;gap:6px;margin-top:10px;width:200px}
+  .bar{height:12px;background:var(--ink);border:3px solid var(--ink);border-radius:3px;flex:1;position:relative;overflow:hidden}
+  .bar > div{height:100%;width:100%}
+  #hp{background:var(--hp)} #armor{background:var(--armor)}
+  #armorbar{flex:0.8}
+  #carhpbar{width:194px;height:8px;background:var(--ink);border:3px solid var(--ink);border-radius:3px;margin-top:6px;display:none}
+  #carhp{height:100%;background:#f4a261;width:100%}
+  #speed{position:absolute;left:230px;bottom:22px;font-size:34px}
+  #speed small{font-size:16px;color:#ffffffbb}
+  #toast{position:absolute;left:50%;top:16%;transform:translateX(-50%);font-size:22px;opacity:0;transition:opacity .3s;white-space:nowrap;background:#120c1caa;padding:8px 16px;border-left:6px solid var(--sun);text-shadow:2px 2px 0 var(--ink)}
+  #center{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:96px;opacity:0;transition:opacity .6s;color:var(--hot)}
+  #district{position:absolute;right:26px;bottom:26px;font-size:40px;color:#fff;opacity:0;transition:opacity .6s}
+  #xhair{position:fixed;pointer-events:none;z-index:15}
+  body.playing{cursor:none}
+  body.paused{cursor:default}
+  #bigmap{position:fixed;inset:0;display:none;z-index:20;cursor:crosshair}
+  #prompt{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);font-size:18px;white-space:pre}
+  #prompt:not(:empty){background:#120c1cbb;padding:6px 14px;border-radius:4px}
+  #arrestbar{position:absolute;left:50%;top:30%;transform:translateX(-50%);width:200px;height:10px;border:3px solid var(--ink);background:var(--ink);display:none}
+  #arrest{height:100%;background:#3a86ff;width:0}
+  #wheel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;width:360px;height:360px;image-rendering:pixelated}
+  #savetag{position:absolute;right:18px;bottom:80px;font-size:14px;opacity:0;transition:opacity .5s;color:var(--sun)}
+  /* title + pause menus */
+  .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  #title{background:radial-gradient(circle at 50% 38%,#ffb45c 0,#ff6f91 22%,#9b3ea8 48%,#2a1650 78%,#120a30 100%);cursor:default;z-index:30}
+  #title .sun{width:260px;height:130px;border-radius:260px 260px 0 0;background:repeating-linear-gradient(#ffe38a 0 14px,#ff9a5c 14px 18px);margin-bottom:-36px;opacity:.9}
+  #title h1{font-size:110px;margin:0;color:#ffe38a;line-height:1}
+  #title h2{font-size:20px;margin:10px 0 28px;color:#ffd0f0}
+  .menu{display:flex;flex-direction:column;gap:10px;align-items:stretch;min-width:300px}
+  .menu button{font:inherit;font-size:24px;padding:10px 22px;border:4px solid var(--ink);background:#ffffff18;color:#fff;cursor:pointer;text-align:left;text-shadow:inherit;letter-spacing:2px;transition:transform .08s,background .08s}
+  .menu button:hover,.menu button:focus{background:var(--sun);color:var(--ink);text-shadow:none;transform:translateX(6px);outline:none}
+  .menu button:disabled{opacity:.35;cursor:default;transform:none;background:#ffffff10;color:#fff}
+  .menu .note{font-size:14px;color:#ffd0f0;text-align:center;margin-top:4px}
+  #pause{background:#0b0716cc;display:none;z-index:25;backdrop-filter:blur(2px)}
+  #pause h1{font-size:72px;margin:0 0 20px;color:var(--sun)}
+  #pausebody{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;justify-content:center;max-width:96vw;max-height:80vh;overflow:auto}
+  @media (max-width:1100px){#pause .keys{display:none}#pause h1{font-size:52px}.panel{min-width:240px}}
+  .panel{background:#120c1ccc;border:4px solid var(--ink);padding:16px 22px;min-width:300px;font-size:16px;line-height:1.75}
+  .panel h3{margin:0 0 8px;color:var(--sun);font-size:20px}
+  .panel .row{display:flex;justify-content:space-between;gap:24px}
+  .panel .row span:last-child{color:var(--cash)}
+  .keys{font-size:15px;line-height:1.7}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud" class="px" style="display:none">
+  <div id="radar">
+    <canvas id="minimap" width="180" height="180"></canvas>
+    <div id="bars"><div class="bar" id="hpbar"><div id="hp"></div></div><div class="bar" id="armorbar"><div id="armor"></div></div></div>
+    <div id="carhpbar"><div id="carhp"></div></div>
+  </div>
+  <div id="speed"></div>
+  <div id="topright">
+    <div id="clock" class="big">17:00</div>
+    <div id="weaponcard"><div id="weapon">FISTS</div><canvas id="wicon" width="48" height="24"></canvas></div>
+    <div id="cash" class="big">$0</div>
+    <div id="cashdelta"></div>
+    <div id="stars"></div>
+  </div>
+  <div id="district" class="big"></div>
+  <div id="toast"></div>
+  <div id="center" class="big"></div>
+  <div id="arrestbar"><div id="arrest"></div></div>
+  <div id="prompt"></div>
+  <div id="savetag">● SAVED</div>
+  <canvas id="wheel" width="180" height="180"></canvas>
+</div>
+<canvas id="bigmap"></canvas>
+<canvas id="xhair" width="64" height="64"></canvas>
+<div id="pause" class="screen px">
+  <h1 class="big">PAUSED</h1>
+  <div id="pausebody">
+    <div class="menu">
+      <button data-act="resume">RESUME</button>
+      <button data-act="save">SAVE GAME</button>
+      <button data-act="load">LOAD LAST SAVE</button>
+      <button data-act="new">NEW GAME</button>
+      <div class="note" id="pausenote"></div>
+    </div>
+    <div class="panel" id="statspanel"></div>
+    <div class="panel keys">
+      <h3>CONTROLS</h3>
+      WASD walk / drive · SHIFT sprint<br>
+      E enter / steal / exit · doors<br>
+      SPACE handbrake · H horn<br>
+      MOUSE aim · CLICK shoot / punch<br>
+      1-4 / WHEEL / TAB weapons · R reload<br>
+      M map + waypoint · G autodrive<br>
+      P auto-park · F garage · T skip 2h<br>
+      ESC pause
+    </div>
+  </div>
+</div>
+<div id="title" class="screen px">
+  <div class="sun"></div>
+  <h1 class="big">SUNFALL KEY</h1>
+  <h2>a tiny top-down crime sandbox</h2>
+  <div class="menu">
+    <button data-act="continue" id="btncontinue">CONTINUE</button>
+    <button data-act="newgame">NEW GAME</button>
+    <div class="note" id="titlenote">Progress saves in this browser</div>
+  </div>
+</div>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
