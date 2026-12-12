@@ -1,5 +1,5 @@
 // Core: renderer + outline post pass, smooth pixel camera, toon materials,
-// instanced particles & decals, tiny synth audio.
+// instanced particles & decals, impact feel (hit-stop, camera kick, shockwaves).
 import * as THREE from 'three';
 export { THREE };
 
@@ -7,7 +7,7 @@ export const G = {
   time: 0, cars: [], peds: [], player: null, playerCar: null,
   keys: {}, pressed: {}, mouse: { sx: 0, sy: 0, down: false, clicked: false, aim: new THREE.Vector3() },
   tod: 16.4, night: 0, shake: 0, tint: new THREE.Color(1, 1, 1),
-  state: 'title', stateT: 0, timeScale: 1, tintMats: [], arrest: 0, fn: {},
+  state: 'title', stateT: 0, timeScale: 1, hitstop: 0, slowT: 0, kx: 0, kz: 0, rain: 0, bloomK: 0, hurtT: 0, station: 1, tintMats: [], arrest: 0, fn: {},
 };
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,16 +52,19 @@ export const CAM_UP = CU.clone();
 
 export const VIEW_H = 27; // world units visible vertically (fixed = no zoom shimmer)
 export const view = { h: VIEW_H, lowW: 320, lowH: 180, scale: 3, ox: 0, oy: 0 };
-let rt = null;
+let rt = null, rtA = null, rtB = null;
 
 const postMat = new THREE.ShaderMaterial({
   uniforms: {
     tColor: { value: null }, tDepth: { value: null }, res: { value: new THREE.Vector2(1, 1) },
+    tBloom: { value: null }, bloom: { value: 0.5 }, hurt: { value: 0 }, time: { value: 0 }, rain: { value: 0 }, night: { value: 0 }, drift: { value: new THREE.Vector2() },
     span: { value: camera.far - camera.near }, ink: { value: new THREE.Color('#1a1226') },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `
-    uniform sampler2D tColor; uniform sampler2D tDepth; uniform vec2 res; uniform float span; uniform vec3 ink;
+    uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tBloom; uniform vec2 res; uniform float span; uniform vec3 ink;
+    uniform float bloom, hurt, time, rain, night; uniform vec2 drift;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     varying vec2 vUv;
     float D(vec2 o){ return texture2D(tDepth, vUv + o / res).x * span; }
     void main(){
@@ -77,6 +80,23 @@ const postMat = new THREE.ShaderMaterial({
       col = mix(vec3(l), col, 1.18);
       col += rim * col * 0.18;
       col = mix(col, ink * 0.55 + col * 0.22, edge * 0.92);
+      col += texture2D(tBloom, vUv).rgb * bloom;
+      // rain: two layers of slanted streaks locked to the pixel grid
+      if (rain > 0.01) {
+        for (int i = 0; i < 2; i++) {
+          float k = float(i);
+          vec2 q = floor(vUv * res) + drift * (1.0 + k * 0.4); q.x += q.y * (0.16 + k * 0.05);
+          vec2 cell = vec2(floor(q.x / (7.0 + k * 4.0)), 0.0);
+          float h = hash(cell + k * 17.0);
+          float y = fract(q.y / (150.0 + 70.0 * k) + time * (2.6 + h * 1.2) + h * 13.0);
+          float on = step(mod(q.x, 7.0 + k * 4.0), 1.0) * step(y, 0.07 + 0.04 * k) * step(hash(cell * 1.7 + k), rain * 0.75);
+          col += on * vec3(0.16, 0.19, 0.24) * (0.8 - k * 0.2);
+        }
+        col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.86, 0.95, 1.08), rain * 0.28);
+      }
+      vec2 vg = vUv - 0.5; float v2 = dot(vg, vg);
+      col *= 1.0 - v2 * (0.42 + night * 0.35);
+      col = mix(col, vec3(0.42, 0.01, 0.02), clamp(hurt * smoothstep(0.1, 0.5, v2) * 1.5, 0.0, 0.8));
       gl_FragColor = vec4(col, 1.0);
       #include <colorspace_fragment>
     }`,
@@ -84,7 +104,12 @@ const postMat = new THREE.ShaderMaterial({
 });
 const postScene = new THREE.Scene();
 const postCam = new THREE.Camera();
-postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat); quad.frustumCulled = false; postScene.add(quad);
+// glow: keep only what is brighter than the threshold, then blur it wide at quarter size
+const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const brightMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, th: { value: 1 } }, vertexShader: VS, fragmentShader: 'uniform sampler2D t; uniform float th; varying vec2 vUv; void main(){ vec3 c = min(texture2D(t, vUv).rgb, vec3(4.0)); float m = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(th, th * 1.6 + 0.1, m), 1.0); }' });
+const blurMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null }, d: { value: new THREE.Vector2() } }, vertexShader: VS, fragmentShader: 'uniform sampler2D t; uniform vec2 d; varying vec2 vUv; void main(){ vec3 c = texture2D(t, vUv).rgb * 0.2; c += (texture2D(t, vUv + d).rgb + texture2D(t, vUv - d).rgb) * 0.17; c += (texture2D(t, vUv + d * 2.2).rgb + texture2D(t, vUv - d * 2.2).rgb) * 0.12; c += (texture2D(t, vUv + d * 3.6).rgb + texture2D(t, vUv - d * 3.6).rgb) * 0.07; c += (texture2D(t, vUv + d * 5.2).rgb + texture2D(t, vUv - d * 5.2).rgb) * 0.04; gl_FragColor = vec4(c, 1.0); }' });
+function pass(mat, to) { quad.material = mat; renderer.setRenderTarget(to); renderer.render(postScene, postCam); }
 
 export function resize() {
   // render at roughly 600 device pixels tall, then scale up by a whole number:
@@ -100,10 +125,23 @@ export function resize() {
   c.style.width = view.lowW * view.css + 'px';
   c.style.height = view.lowH * view.css + 'px';
   if (rt) rt.dispose();
-  const dt = new THREE.DepthTexture(view.lowW, view.lowH);
-  rt = new THREE.WebGLRenderTarget(view.lowW, view.lowH, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthTexture: dt });
+  const dt = new THREE.DepthTexture(view.lowW, view.lowH, THREE.UnsignedInt248Type); dt.format = THREE.DepthStencilFormat;
+  rt = new THREE.WebGLRenderTarget(view.lowW, view.lowH, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthTexture: dt, stencilBuffer: true });
   postMat.uniforms.res.value.set(view.lowW, view.lowH);
+  for (const o of [rtA, rtB]) if (o) o.dispose();
+  const bw = Math.ceil(view.lowW / 4), bh = Math.ceil(view.lowH / 4), bo = { type: THREE.HalfFloatType, depthBuffer: false };
+  rtA = new THREE.WebGLRenderTarget(bw, bh, bo); rtB = new THREE.WebGLRenderTarget(bw, bh, bo);
 }
+
+// ---------- impact feel ----------
+// freeze the world for a few hundredths of a second so a hit lands
+export function hitstop(t) { G.hitstop = Math.max(G.hitstop, t); }
+// short slow motion for the big moments
+export function slowmo(t) { G.slowT = Math.max(G.slowT, t); }
+// shove the camera in a direction; a spring pulls it back
+const kickV = { x: 0, z: 0 };
+export function kick(dx, dz, f) { kickV.x += dx * f * 22; kickV.z += dz * f * 22; }
+export function shake(v) { G.shake = Math.max(G.shake, v); }
 
 const _t = new THREE.Vector3();
 export function updateCamera(target) {
@@ -112,7 +150,9 @@ export function updateCamera(target) {
   camera.updateProjectionMatrix();
   const ps = h / view.lowH;
   _t.copy(target);
-  if (G.shake > 0.02) { _t.x += (Math.random() - 0.5) * G.shake; _t.z += (Math.random() - 0.5) * G.shake; }
+  // layered sines instead of raw noise: reads as a jolt, not as static
+  if (G.shake > 0.01) { const q = performance.now() / 1000, k = Math.min(G.shake, 4) * 0.5; _t.x += (Math.sin(q * 71) + Math.sin(q * 113 + 2)) * 0.5 * k; _t.z += (Math.sin(q * 83 + 1) + Math.sin(q * 127 + 4)) * 0.5 * k; }
+  _t.x += G.kx; _t.z += G.kz;
   const a = _t.dot(CR), b = _t.dot(CU), c = _t.dot(CF);
   const sa = Math.round(a / ps) * ps, sb = Math.round(b / ps) * ps;
   view.ox = (a - sa) / ps; view.oy = (b - sb) / ps;
@@ -123,15 +163,40 @@ export function updateCamera(target) {
   const s = view.css || view.scale;
   renderer.domElement.style.transform = `translate(${((-1 - view.ox) * s).toFixed(2)}px, ${((-1 + view.oy) * s).toFixed(2)}px)`;
 }
-export function decayShake(dt) { G.shake *= Math.pow(0.02, dt); }
+export function decayShake(dt) {
+  G.shake *= Math.pow(0.008, dt);
+  const h = Math.min(dt, 0.033);
+  kickV.x += (-G.kx * 420 - kickV.x * 30) * h; kickV.z += (-G.kz * 420 - kickV.z * 30) * h;
+  G.kx += kickV.x * h; G.kz += kickV.z * h;
+}
 
 export function render() {
   renderer.setRenderTarget(rt);
   renderer.render(scene, camera);
-  renderer.setRenderTarget(null);
-  postMat.uniforms.tColor.value = rt.texture;
-  postMat.uniforms.tDepth.value = rt.depthTexture;
-  renderer.render(postScene, postCam);
+  renderer.info.autoReset = false;
+  brightMat.uniforms.t.value = rt.texture; brightMat.uniforms.th.value = lerp(1.35, 0.5, G.night); pass(brightMat, rtA);
+  for (const r of [1, 2]) {
+    blurMat.uniforms.t.value = rtA.texture; blurMat.uniforms.d.value.set(r / rtA.width, 0); pass(blurMat, rtB);
+    blurMat.uniforms.t.value = rtB.texture; blurMat.uniforms.d.value.set(0, r / rtA.height); pass(blurMat, rtA);
+  }
+  const u = postMat.uniforms;
+  u.tColor.value = rt.texture; u.tDepth.value = rt.depthTexture; u.tBloom.value = rtA.texture;
+  u.bloom.value = lerp(0.3, 0.6, G.night); u.night.value = G.night; u.time.value = (performance.now() / 1000) % 1000; u.rain.value = G.interior ? 0 : G.rain;
+  u.hurt.value = G.player ? clamp((G.hurtT || 0) * 1.8, 0, 0.8) + clamp(0.42 - Math.max(0, G.player.hp) / 100, 0, 0.42) * (0.8 + 0.25 * Math.sin(performance.now() / 190)) : 0;
+  pass(postMat, null); quad.material = postMat;
+}
+
+// drawn only where something solid stands in front of the body: a dithered outline so
+// you never lose yourself behind an awning, a palm or a tower
+// with stencil on, it skips any pixel where a person is already visible; otherwise a small
+// depth margin keeps it from drawing over its own body
+export function ghostMat(color, stencil = false) {
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, depthFunc: THREE.GreaterDepth, stencilWrite: stencil, stencilFunc: stencil ? THREE.NotEqualStencilFunc : THREE.AlwaysStencilFunc, stencilRef: 1 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n gl_Position.z -= ' + (stencil ? '0.05' : '2.6') + ' * 2.0 / 599.0;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'void main() {\n if (mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;');
+  };
+  return m;
 }
 
 // ---------- lights ----------
@@ -243,23 +308,25 @@ export function growDecal(i, size, x, z) {
 }
 
 // ---------- tracers ----------
-const tracers = [];
-const trMat = new THREE.LineBasicMaterial({ color: 0xfff2a0 });
-for (let i = 0; i < 64; i++) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-  const l = new THREE.Line(g, trMat); l.visible = false; l.frustumCulled = false; scene.add(l);
-  tracers.push({ l, life: 0 });
-}
+// each round is a bright bar that streaks along its path, not an instant line
+const tracers = [], trG = new THREE.BoxGeometry(0.1, 0.1, 1), trV = new THREE.Vector3(), trW = new THREE.Vector3();
+for (let i = 0; i < 64; i++) { const l = new THREE.Mesh(trG, new THREE.MeshBasicMaterial({ color: '#fff2b0', transparent: true })); l.visible = false; l.frustumCulled = false; scene.add(l); tracers.push({ l, life: 0, max: 1, a: new THREE.Vector3(), b: new THREE.Vector3() }); }
 let trIdx = 0;
-export function tracer(x0, y0, z0, x1, y1, z1) {
-  const t = tracers[trIdx]; trIdx = (trIdx + 1) % tracers.length;
-  const a = t.l.geometry.attributes.position.array;
-  a[0] = x0; a[1] = y0; a[2] = z0; a[3] = x1; a[4] = y1; a[5] = z1;
-  t.l.geometry.attributes.position.needsUpdate = true;
-  t.l.visible = true; t.life = 0.05;
+export function tracer(x0, y0, z0, x1, y1, z1, color = '#fff2b0') {
+  const t = tracers[trIdx]; trIdx = (trIdx + 1) % tracers.length; t.a.set(x0, y0, z0); t.b.set(x1, y1, z1);
+  t.l.material.color.set(color).multiplyScalar(1.8); t.l.visible = true; t.life = t.max = 0.035 + t.a.distanceTo(t.b) * 0.0011; placeTracer(t);
 }
-export function updateTracers(dt) { for (const t of tracers) if (t.life > 0) { t.life -= dt; if (t.life <= 0) t.l.visible = false; } }
+function placeTracer(t) { const k = 1 - Math.max(0, t.life) / t.max, h = Math.min(1, k * 1.6 + 0.45), q = Math.max(0, h - 0.62); trV.lerpVectors(t.a, t.b, q); trW.lerpVectors(t.a, t.b, h); t.l.position.copy(trV).add(trW).multiplyScalar(0.5); t.l.lookAt(trW); t.l.scale.set(1, 1, Math.max(0.2, trV.distanceTo(trW))); t.l.material.opacity = 1 - k * 0.6; }
+export function updateTracers(dt) { for (const t of tracers) if (t.life > 0) { t.life -= dt; placeTracer(t); if (t.life <= 0) t.l.visible = false; } }
+
+// ---------- shockwave rings ----------
+const rings = Array.from({ length: 8 }, () => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  m.visible = false; m.renderOrder = 6; scene.add(m); return { m, t: 0, d: 1, r: 1 };
+});
+let ringI = 0;
+export function ring(x, y, z, r, d = 0.35, color = '#ffd9a0') { const o = rings[ringI++ % rings.length]; o.m.position.set(x, y, z); o.m.material.color.set(color); o.t = o.d = d; o.r = r; o.m.visible = true; }
+export function updateRings(dt) { for (const o of rings) if (o.t > 0) { o.t -= dt; const k = 1 - Math.max(0, o.t) / o.d, s = o.r * (1 - (1 - k) ** 3); o.m.scale.set(s, 1, s); o.m.material.opacity = (1 - k) ** 1.5 * 0.8; if (o.t <= 0) o.m.visible = false; } }
 
 // explosion / muzzle flash light
 const flashLight = new THREE.PointLight(0xffa040, 0, 40, 1.2);
@@ -267,70 +334,8 @@ scene.add(flashLight);
 export function flash(x, y, z, i = 60, dist = 40) { if (i < flashLight.intensity) return; flashLight.position.set(x, y, z); flashLight.intensity = i; flashLight.distance = dist; }
 export function updateFlash(dt) { flashLight.intensity *= Math.pow(0.0005, dt); }
 
-// ---------- audio ----------
-let ac = null, master, noiseBuf, sirenOsc, sirenGain, engOsc, engGain, engFilter;
-export function initAudio() {
-  if (ac) return;
-  ac = new (window.AudioContext || window['webkitAudioContext'])();
-  master = ac.createGain(); master.gain.value = 0.3; master.connect(ac.destination);
-  noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
-  const d = noiseBuf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  sirenOsc = ac.createOscillator(); sirenOsc.type = 'triangle';
-  sirenGain = ac.createGain(); sirenGain.gain.value = 0;
-  sirenOsc.connect(sirenGain).connect(master); sirenOsc.start();
-  engOsc = ac.createOscillator(); engOsc.type = 'sawtooth';
-  engFilter = ac.createBiquadFilter(); engFilter.type = 'lowpass'; engFilter.frequency.value = 380;
-  engGain = ac.createGain(); engGain.gain.value = 0;
-  engOsc.connect(engFilter).connect(engGain).connect(master); engOsc.start();
-}
-function noise(dur, vol, freq, type = 'lowpass') {
-  const s = ac.createBufferSource(); s.buffer = noiseBuf;
-  const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq;
-  const g = ac.createGain(); const t = ac.currentTime;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f).connect(g).connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
-}
-function tone(freq, dur, vol, type = 'square', slide) {
-  const o = ac.createOscillator(); o.type = type; const g = ac.createGain(); const t = ac.currentTime;
-  o.frequency.setValueAtTime(freq, t);
-  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
-}
-export function sfx(name, x, z) {
-  if (!ac) return;
-  const v = x === undefined ? 1 : clamp(1 - distToPlayer(x, z) / 90, 0, 1);
-  if (v <= 0.02) return;
-  switch (name) {
-    case 'pistol': noise(0.14, 0.7 * v, 2600); tone(160, 0.07, 0.25 * v, 'square', 60); break;
-    case 'smg': noise(0.07, 0.45 * v, 3200); tone(120, 0.04, 0.12 * v, 'square', 70); break;
-    case 'shotgun': noise(0.35, 0.95 * v, 1400); tone(100, 0.15, 0.35 * v, 'square', 40); break;
-    case 'boom': noise(1.4, 1.2 * v, 500); tone(70, 0.7, 0.6 * v, 'sawtooth', 25); break;
-    case 'crash': noise(0.22, 0.55 * v, 1100, 'bandpass'); break;
-    case 'punch': noise(0.07, 0.5 * v, 700); tone(90, 0.05, 0.2 * v, 'sine', 50); break;
-    case 'splat': noise(0.18, 0.4 * v, 500, 'bandpass'); break;
-    case 'thud': tone(80, 0.12, 0.35 * v, 'sine', 40); break;
-    case 'horn': tone(392, 0.3, 0.16 * v); tone(494, 0.3, 0.12 * v); break;
-    case 'door': tone(220, 0.06, 0.15 * v, 'square', 120); break;
-    case 'skid': noise(0.25, 0.18 * v, 900, 'bandpass'); break;
-    case 'shell': tone(2600 + Math.random() * 800, 0.03, 0.05 * v, 'triangle'); break;
-    case 'splash': noise(0.6, 0.6 * v, 900, 'lowpass'); noise(0.25, 0.3 * v, 2400, 'bandpass'); break;
-    case 'bite': noise(0.12, 0.8 * v, 600); tone(60, 0.2, 0.4 * v, 'sawtooth', 30); break;
-    case 'buy': tone(988, 0.08, 0.14, 'square'); setTimeout(() => ac && tone(1319, 0.12, 0.14, 'square'), 70); break;
-    case 'star': tone(880, 0.12, 0.15, 'square'); setTimeout(() => ac && tone(1320, 0.18, 0.15, 'square'), 90); break;
-  }
-}
-export function setSiren(vol) {
-  if (!ac) return;
-  sirenGain.gain.setTargetAtTime(vol * 0.14, ac.currentTime, 0.1);
-  sirenOsc.frequency.setTargetAtTime(760 + 260 * Math.sin(G.time * 4.2), ac.currentTime, 0.02);
-}
-export function setEngine(on, speed) {
-  if (!ac) return;
-  engGain.gain.setTargetAtTime(on ? 0.06 : 0, ac.currentTime, 0.1);
-  engOsc.frequency.setTargetAtTime(45 + Math.abs(speed) * 4.5, ac.currentTime, 0.05);
-}
+// ---------- audio lives in audio.js ----------
+export { initAudio, sfx, say } from './audio.js';
 
 // compatibility for modules not yet migrated to the post-process outline
 export const amb = hemi;

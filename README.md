@@ -14,23 +14,34 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 
 ## What's in it
 
+**Work**
+- Payphones ring. Pick one up with **E** for a ten-part story about taking the island back from a landlord who wants all of it, with four people on your side
+- Endless freelance jobs: repossessions, courier runs, hits, street races, insurance wrecks and getaways. They pay more the more you do
+- Seven businesses to buy. Each one earns money while you're busy, and you collect it at the door
+
 **A living town**
 - An island of about 70 blocks split into districts: Downtown, the Main Strip, Old Town, Palm Heights, Portside, Westside, Southside, the Dockyards, Sunset Beach and the Marina
 - Landmarks: a lighthouse on a long sand spit, a pier with a big wheel, a rocky cove and an islet you can swim to
 - Traffic follows real routes. Drivers stop at lights, keep their distance, give way before turning left, use indicators and run errands (they park, go inside, then drive off). Each driver is calm, normal or pushy
-- Pedestrians walk to real places such as shops, benches, bus stops and the beach. They wait for the crossing signal, stop to chat, and flee or fight back when trouble starts
+- Pedestrians walk to real places such as shops, benches, bus stops and the beach. They wait for the crossing signal and stop to chat
+- People react to what you do: they put their hands up at gunpoint, dive out of the way of cars, hide in doorways, film the aftermath, phone the police, or square up to you. Drivers get out and argue after a crash
 - A full day/night cycle with sunsets, lit windows, street lamps and headlights that actually light the road
 
 **Driving**
 - Tyre-slip physics: drift with the handbrake, power oversteer in fast cars, and a light stability assist so you slide instead of spinning out
 - Grip changes with the surface: road, pavement, pier boards, grass and sand
+- Crashes have weight: bodies pitch and roll, panels dent, glass breaks, tyres blow and an off-centre hit spins the other car round
 - Damage: cars smoke, catch fire and explode. Bins, hydrants, phone booths and other street props go flying when you hit them
-- Press **P** to auto-park in the nearest free bay (parallel parking included), or set a map waypoint and press **G** to autodrive there
+- Set a map waypoint and press **G** to autodrive there. It normally keeps to the rules. With the police after you it goes flat out, ignores lights and lanes, weaves round traffic and picks the quickest way past trouble
+- Press **P**, even while rolling, to auto-park: it works out a real manoeuvre into the nearest free bay (parallel parking included) and is in within a few seconds
 
 **Trouble**
 - A 6-star wanted level. Crimes only count if a cop sees them or a witness finishes a phone call
-- Patrol cars, pursuits, roadblocks, a helicopter with a searchlight and SWAT vans at higher wanted levels
-- Guns with magazines, reloads, light aim assist and drive-by shooting, plus ragdolls and lost limbs
+- Police only know where you were last seen. Get out of sight and they search a growing circle on your radar. Changing cars unseen makes you harder to spot
+- In a chase one car goes for your back wheel while others box you in or cut you off. Higher levels bring spike strips, roadblocks, a helicopter with a searchlight and SWAT
+- On foot, officers warn you, use a taser, take cover and flank. You can also give yourself up for a smaller fine
+- Pistol, SMG, shotgun, rifle and grenades, and a three-hit punch combo
+- Guns with magazines, reloads, recoil, light aim assist and drive-by shooting, plus ragdolls and lost limbs
 
 **Places to go and things to buy**
 - 20 kinds of interiors: diners, stores you can rob, gun shops, bars and a club, a casino, a bank vault, a clinic, a motel, the police station and your safehouse
@@ -38,7 +49,7 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 - **The sea is the edge of the world.** Drive off the island and your car sinks. Swim out too far and a rip current drags you back, sea mist closes in and something with a fin starts circling
 
 **Saving**
-- Progress saves in your browser: cash, guns, armor, outfit, the cars you own and your stats. It autosaves while you're not wanted, and when you sleep at home
+- Progress saves in your browser: cash, guns, armor, outfit, the cars you own, story progress, businesses and your stats. It autosaves while you're not wanted, and when you sleep at home
 
 ## Controls
 
@@ -46,14 +57,18 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 |---|---|
 | **W A S D** | Walk / drive |
 | **Shift** | Sprint |
-| **E** | Get in, steal or exit a car · enter doors · use things inside |
+| **E** | Get in, steal or exit a car · enter doors · use things inside · answer a payphone · rob someone with their hands up |
 | **Space** | Handbrake |
 | **H** | Horn · sell a car at an AUTO garage |
 | **Mouse / Click** | Aim / shoot or punch |
-| **1–4, mouse wheel, Tab** | Weapons (Tab opens a slow-motion weapon wheel) |
+| **X** | Surrender to the police (on foot) |
+| **Q** | Change radio station |
+| **B** | Buy a business / collect its money (at its door) |
+| **K** | Quit the current job |
+| **1–6, mouse wheel, Tab** | Weapons (Tab opens a slow-motion weapon wheel) |
 | **R** | Reload |
 | **M** | Map: click to set a waypoint, right-click to clear it |
-| **G** | Autodrive to the waypoint |
+| **G** | Autodrive to the waypoint (flat out when you're wanted) |
 | **P** | Auto-park |
 | **F** | Repair and respray at an AUTO garage |
 | **T** | Skip 2 hours |
@@ -77,15 +92,19 @@ Any static server works too, for example `npx serve` or `python3 -m http.server`
 - The scene is rendered small and then scaled up by a whole number with nearest-neighbour filtering. A post-processing shader adds one-pixel ink outlines and a light rim on top edges. The camera snaps to the low-res pixel grid and slides by the leftover fraction, so scrolling stays smooth without the pixels shimmering.
 - Characters are blocky 3D figures with posed limbs. Each one is built from a random outfit (body type, skin, hair, clothes, hats, glasses), so the crowd is varied.
 - The water is a custom shader driven by a distance-to-shore field. It handles depth colour, swells, foam, glints and the sea mist at the edge of the world.
-- Everything is procedural: road grid, buildings, signs, props, interiors and textures. There are no image assets.
+- Everything is procedural: road grid, buildings, signs, props, interiors and textures. Every sound, voice and radio station is synthesised in code too. There are no image or audio files.
 
 ```
 index.html        HUD, menus, import map
 src/main.js       game loop, player, camera, shops, saving glue
-src/engine.js     renderer, pixel camera, post shader, particles, audio
+src/engine.js     renderer, pixel camera, post shader, particles
+src/audio.js      synthesised sound effects, engines, voices, radio
 src/world.js      island, roads, buildings, props, water, collision
-src/vehicles.js   car physics, damage, traffic AI, parking
-src/people.js     pedestrians, combat, ragdolls
+src/vehicles.js   car physics, damage, traffic AI
+src/autopilot.js  autodrive route planning and driving, auto-park
+src/people.js     pedestrians, combat, ragdolls, explosions
+src/barks.js      speech bubbles
+src/jobs.js       story, freelance jobs, businesses
 src/police.js     wanted level, patrols, pursuits, helicopter, roadblocks
 src/interiors.js  every building interior and what you can do in it
 src/sea.js        swimming, rip currents, the shark

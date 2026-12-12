@@ -1,21 +1,27 @@
 // Blocky 3D characters drawn as one instanced mesh, with procedural animation,
 // ragdoll-style falls, dismemberment and flying gibs.
-import { THREE, scene, toon, BOX, G, particle, decal } from './engine.js';
+import { THREE, scene, toon, BOX, G, particle, decal, ghostMat } from './engine.js';
 
 const MAX = 8000;
 export const CS = 1.3; // characters are drawn a bit chunkier than real scale so they read well from above
-export const bodyMesh = new THREE.InstancedMesh(BOX, toon('#ffffff'), MAX);
+export const bodyMesh = new THREE.InstancedMesh(BOX, toon('#ffffff').clone(), MAX);
+Object.assign(bodyMesh.material, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp }); // marks visible people for the silhouette below
+bodyMesh.renderOrder = 1; // after the buildings, so only people you can really see leave a mark
 bodyMesh.castShadow = true; bodyMesh.receiveShadow = true; bodyMesh.frustumCulled = false;
 bodyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 bodyMesh.setColorAt(0, new THREE.Color()); bodyMesh.count = 0;
 scene.add(bodyMesh);
 
+// the player again, drawn only where something hides them
+const ghost = new THREE.InstancedMesh(BOX, ghostMat('#ffd23f', true), 64); ghost.frustumCulled = false; ghost.renderOrder = 10; ghost.count = 0; scene.add(ghost);
+let gn = 0, ghostOn = false;
 let n = 0;
 const T = new THREE.Matrix4(), M = new THREE.Matrix4(), L = new THREE.Matrix4();
 const Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SV = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
 const STACK = Array.from({ length: 12 }, () => new THREE.Matrix4());
-export function begin() { n = 0; }
+export function begin() { n = 0; gn = 0; }
 export function end() {
+  ghost.count = gn; ghost.instanceMatrix.needsUpdate = true;
   bodyMesh.count = n; bodyMesh.instanceMatrix.needsUpdate = true;
   if (bodyMesh.instanceColor) bodyMesh.instanceColor.needsUpdate = true;
 }
@@ -24,6 +30,7 @@ function box(F, x, y, z, sx, sy, sz, c) {
   T.makeScale(sx, sy, sz); T.setPosition(x, y, z);
   M.multiplyMatrices(F, T);
   bodyMesh.setMatrixAt(n, M); bodyMesh.setColorAt(n, c); n++;
+  if (ghostOn && gn < 64) ghost.setMatrixAt(gn++, M);
 }
 function child(out, parent, px, py, pz, rx = 0, ry = 0, rz = 0) {
   L.compose(V.set(px, py, pz), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), ONE);
@@ -39,7 +46,7 @@ const SHIRTS = ['#e84a5f', '#2a9d8f', '#f4a261', '#e9c46a', '#ffffff', '#3a86ff'
 const PANTS = ['#2b2d42', '#3d5a80', '#6b4f3a', '#c9b79c', '#1d3557', '#495057', '#8d99ae', '#7a9e7e', '#f1e3c8'];
 const SHOES = ['#222222', '#eeeeee', '#6b3e26', '#cc3333', '#3a86ff'];
 const HATC = ['#e63946', '#14213d', '#f1faee', '#2a9d8f', '#ffb703', '#e9d8a6'];
-export const RED = C('#8f1517'), DARK = C('#1c1418'), GUN = C('#1f1c24'), WOOD = C('#6b4a2a'), GOLD = C('#ffd23f');
+export const RED = C('#8f1517'), DARK = C('#1c1418'), GUN = C('#1f1c24'), WOOD = C('#6b4a2a'), GOLD = C('#ffd23f'), NADE = C('#3f5a2c');
 
 export function makeOutfit(r = Math.random) {
   const fem = r() < 0.5;
@@ -48,7 +55,7 @@ export function makeOutfit(r = Math.random) {
   const hairStyle = fem ? pick(['long', 'long', 'bun', 'short', 'afro', 'pony'], r) : pick(['short', 'short', 'bald', 'mohawk', 'afro', 'short', 'buzz'], r);
   const shirtH = pick(SHIRTS, r);
   return {
-    H, w, d, skin: C(pick(SKINS, r)), hair: C(pick(HAIRS, r)), hairStyle,
+    fem, H, w, d, skin: C(pick(SKINS, r)), hair: C(pick(HAIRS, r)), hairStyle,
     shirt: C(shirtH), stripe: r() < 0.3 ? C(pick(SHIRTS, r)) : null, sleeves: r() < 0.45,
     pants: C(pick(PANTS, r)), shorts: r() < 0.45, skirt: fem && r() < 0.3 ? C(pick(SHIRTS, r)) : null,
     shoes: C(pick(SHOES, r)),
@@ -82,8 +89,11 @@ export function playerOutfit(style = 0) {
 }
 
 // ---------- drawing ----------
-const WEAPON_LEN = [0, 0.3, 0.46, 0.75];
+const WEAPON_LEN = [0, 0.34, 0.52, 0.85, 0.95, 0.2];
 export function drawPed(p) {
+  ghostOn = !!p.isPlayer; drawBody(p); ghostOn = false;
+}
+function drawBody(p) {
   const o = p.o, Hs = o.H, w = o.w, dd = o.d;
   const root = STACK[0];
   const pose = p.pose;
@@ -126,10 +136,13 @@ export function drawPed(p) {
     const el = child(STACK[5], sh, 0, -0.28 * Hs, 0, -(s > 0 ? pose.elbowL : pose.elbowR));
     box(el, 0, -0.13 * Hs, 0, 0.11, 0.26 * Hs, 0.12, o.skin);
     box(el, 0, -0.3 * Hs, 0, 0.12, 0.1, 0.12, o.skin);
+    if (s < 0 && (p.state === 'film' || p.state === 'call' || p.idleKind === 'phone')) box(el, 0, -0.38 * Hs, 0.05, 0.1, 0.18, 0.04, DARK);
     if (s < 0 && p.gunVisible) {
       const len = WEAPON_LEN[p.gunType] || 0.3;
       box(el, 0, -0.3 * Hs - len / 2 + 0.06, 0.03, 0.08, len, 0.12, GUN);
-      if (p.gunType === 3) box(el, 0, -0.3 * Hs + 0.02, -0.05, 0.08, 0.16, 0.08, WOOD);
+      if (p.gunType === 5) box(el, 0, -0.36 * Hs, 0.03, 0.18, 0.2, 0.18, NADE);
+      if (p.gunType === 4) box(el, 0, -0.3 * Hs - 0.18, 0.14, 0.07, 0.12, 0.2, DARK);
+      if (p.gunType === 3 || p.gunType === 4) box(el, 0, -0.3 * Hs + 0.02, -0.05, 0.08, 0.16, 0.08, WOOD);
     }
   }
   // head

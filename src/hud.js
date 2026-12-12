@@ -3,9 +3,10 @@ import { G } from './engine.js';
 import { W } from './world.js';
 import { wanted } from './police.js';
 import { WEAPONS } from './people.js';
+import { engineState } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
-const el = { armor: $('armor'), armorbar: $('armorbar'), cashdelta: $('cashdelta'), savetag: $('savetag'), stars: $('stars'), clock: $('clock'), hp: $('hp'), carhpbar: $('carhpbar'), carhp: $('carhp'), weapon: $('weapon'), cash: $('cash'), district: $('district'), speed: $('speed'), toast: $('toast'), center: $('center'), prompt: $('prompt'), arrestbar: $('arrestbar'), arrest: $('arrest'), wheel: $('wheel') };
+const el = { armor: $('armor'), armorbar: $('armorbar'), cashdelta: $('cashdelta'), savetag: $('savetag'), stars: $('stars'), clock: $('clock'), hp: $('hp'), carhpbar: $('carhpbar'), carhp: $('carhp'), weapon: $('weapon'), cash: $('cash'), district: $('district'), speed: $('speed'), toast: $('toast'), objective: $('objective'), dialog: $('dialog'), banner: $('banner'), radio: $('radio'), rpm: $('rpm'), center: $('center'), prompt: $('prompt'), arrestbar: $('arrestbar'), arrest: $('arrest'), wheel: $('wheel') };
 const last = {};
 function set(k, prop, v) { if (last[k + prop] !== v) { last[k + prop] = v; if (prop === 'html') el[k].innerHTML = v; else el[k].style[prop] = v; } }
 
@@ -32,6 +33,10 @@ function drawIcon(w) {
     R(12, 6, 24, 7, K); R(13, 7, 22, 5, M); R(13, 7, 22, 1, '#d0d7de'); R(14, 12, 8, 9, K); R(15, 12, 6, 8, D); R(22, 12, 4, 4, K);
   } else if (w === 2) { // smg
     R(6, 7, 34, 7, K); R(7, 8, 32, 5, D); R(7, 8, 32, 1, M); R(39, 9, 4, 3, K); R(18, 13, 5, 9, K); R(19, 13, 3, 8, '#2a2d33'); R(10, 13, 6, 5, K); R(2, 8, 5, 4, K);
+  } else if (w === 4) { // rifle
+    R(2, 8, 44, 5, K); R(3, 9, 42, 3, D); R(3, 9, 42, 1, M); R(12, 5, 12, 4, K); R(13, 6, 10, 2, M); R(20, 12, 6, 9, K); R(21, 12, 4, 8, '#2a2d33'); R(0, 9, 10, 7, K); R(1, 10, 8, 5, Wd);
+  } else if (w === 5) { // grenade
+    R(17, 7, 14, 14, K); R(18, 8, 12, 12, '#4f6b35'); R(18, 8, 4, 12, '#6d8f4a'); R(21, 3, 7, 5, K); R(22, 4, 5, 3, M); R(27, 4, 5, 8, K); R(28, 5, 3, 6, M);
   } else { // shotgun
     R(4, 8, 40, 5, K); R(5, 9, 38, 3, M); R(5, 9, 38, 1, '#d0d7de'); R(22, 12, 12, 4, K); R(23, 12, 10, 3, Wd); R(2, 10, 10, 8, K); R(3, 11, 8, 6, Wd);
   }
@@ -43,6 +48,16 @@ export function showPause(on, statsHtml, note) {
 }
 export function isPaused() { return pauseOn; }
 export function toast(msg, t = 2.5) { el.toast.textContent = msg; el.toast.style.opacity = 1; toastT = t; }
+// what you're meant to be doing, top left
+let objT = '', progT = '', clockV = null;
+const drawObj = () => set('objective', 'html', objT ? `<b>${objT}</b>${progT ? `<i>${progT}</i>` : ''}` : '');
+export function objective(title, text) { objT = title ? `${title}<span>${text}</span>` : ''; if (!title) { progT = ''; } drawObj(); }
+export function progress(text, clock) { progT = text ? text + (clock !== undefined ? `<em class="${clock < 8 ? 'low' : ''}">${Math.floor(Math.max(0, clock) / 60)}:${String(Math.floor(Math.max(0, clock) % 60)).padStart(2, '0')}</em>` : '') : ''; drawObj(); }
+export function dialog(who, line, col) { el.dialog.style.opacity = who ? 1 : 0; if (who) { el.dialog.innerHTML = '<b></b><span></span>'; el.dialog.firstChild.textContent = who; el.dialog.firstChild.style.color = col; el.dialog.lastChild.textContent = line; } }
+let bannerT = 0;
+export function banner(t, sub, time = 2) { el.banner.innerHTML = '<b></b><span></span>'; el.banner.firstChild.textContent = t; el.banner.lastChild.textContent = sub || ''; el.banner.classList.remove('in'); void el.banner.offsetWidth; el.banner.classList.add('in'); el.banner.style.opacity = 1; bannerT = time; }
+let radioT = 0;
+export function radio(st) { el.radio.innerHTML = `<b>${st.name}</b>${st.sub ? `<span>${st.sub}</span>` : ''}`; el.radio.style.opacity = 1; radioT = 2.6; }
 let districtT = 0;
 export function district(name) { el.district.textContent = name; el.district.style.opacity = 1; districtT = 3; }
 export function center(msg) { el.center.textContent = msg; el.center.style.opacity = msg ? 1 : 0; }
@@ -99,6 +114,7 @@ function routeLine(c, pts, map, w) {
     c.stroke();
   }
 }
+function blip(c, x, z, b, r = 6) { c.fillStyle = '#120c1c'; c.beginPath(); c.arc(x, z, r + 2, 0, 7); c.fill(); c.fillStyle = b.c; c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); if (b.t) { c.fillStyle = '#120c1c'; c.font = `bold ${r * 2}px monospace`; c.textAlign = 'center'; c.fillText(b.t, x, z + r * 0.7); } }
 function pin(c, x, z, r) { c.fillStyle = '#c86cff'; c.strokeStyle = '#120c1c'; c.lineWidth = 2; c.beginPath(); c.arc(x, z - r, r, 0, Math.PI * 2); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.fillRect(x - r * 0.3, z - r * 1.3, r * 0.6, r * 0.6); }
 export function drawBigMap() {
   if (!bg) buildBg();
@@ -112,7 +128,9 @@ export function drawBigMap() {
   bx.font = 'bold 13px monospace'; bx.textAlign = 'center';
   for (const dd of G.districts || []) { const [lx, lz] = map(dd.x, dd.z); bx.fillStyle = '#120c1ccc'; bx.fillText(dd.name, lx + 1, lz + 1); bx.fillStyle = '#ffffff'; bx.fillText(dd.name, lx, lz); }
   routeLine(bx, G.gps, map, 4);
-  if (G.waypoint) { const [wx, wz] = map(G.waypoint.x, G.waypoint.z); pin(bx, wx, wz, 9); }
+  if (G.search) { const [sx, sz] = map(G.search.x, G.search.z); bx.fillStyle = '#ff304033'; bx.strokeStyle = '#ff3040'; bx.lineWidth = 2; bx.beginPath(); bx.arc(sx, sz, G.search.r * PX * bS, 0, 7); bx.fill(); bx.stroke(); }
+  for (const b of G.blips) { const [x, z] = map(b.x, b.z); blip(bx, x, z, b, 8); }
+  if (G.waypoint && !G.waypoint.job) { const [wx, wz] = map(G.waypoint.x, G.waypoint.z); pin(bx, wx, wz, 9); }
   const pl = G.interior ? G.interior.door : G.playerCar || G.player, [px, pz] = map(pl.x, pl.z), a = G.playerCar ? G.playerCar.a : G.player.yaw;
   bx.save(); bx.translate(px, pz); bx.rotate(-a + Math.PI);
   bx.fillStyle = '#fff'; bx.strokeStyle = '#120c1c'; bx.lineWidth = 2;
@@ -120,7 +138,7 @@ export function drawBigMap() {
   bx.fillStyle = '#fff'; bx.font = '20px monospace'; bx.textAlign = 'center';
   bx.fillText('SUNFALL KEY', innerWidth / 2, 34);
   bx.font = '14px monospace'; bx.fillStyle = '#cfc6e6';
-  bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  M close     G guns  F food  S store  $ bank  7 casino  W garage  H home', innerWidth / 2, innerHeight - 18);
+  bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  M close     G guns  F food  S store  $ bank  7 casino  W garage  H home  ! story  J job', innerWidth / 2, innerHeight - 18);
 }
 function drawMinimap() {
   if (!bg) buildBg();
@@ -133,7 +151,9 @@ function drawMinimap() {
   const dot = (x, z, col, r = 2) => { const [ax, az] = toM(x, z); const dx = ax - px + R, dz = az - pz + R; if (Math.hypot(dx - R, dz - R) > R - 3) return; mx.fillStyle = col; mx.fillRect(dx - r, dz - r, r * 2, r * 2); };
   const rmap = (x, z) => { const [ax, az] = toM(x, z); return [ax - px + R, az - pz + R]; };
   routeLine(mx, G.gps, rmap, 3);
-  if (G.waypoint) {
+  if (G.search) { const [sx, sz] = rmap(G.search.x, G.search.z); mx.fillStyle = Math.floor(G.time * 3) % 2 ? '#ff304038' : '#3060ff38'; mx.beginPath(); mx.arc(sx, sz, G.search.r * PX, 0, 7); mx.fill(); mx.strokeStyle = '#ff5060'; mx.lineWidth = 2; mx.stroke(); }
+  for (const b of G.blips) { let [x, z] = rmap(b.x, b.z); const d = Math.hypot(x - R, z - R); if (d > R - 11) { if (!b.main) continue; x = R + ((x - R) / d) * (R - 11); z = R + ((z - R) / d) * (R - 11); } blip(mx, x, z, b, 5); }
+  if (G.waypoint && !G.waypoint.job) {
     let [wx, wz] = rmap(G.waypoint.x, G.waypoint.z); const d = Math.hypot(wx - R, wz - R);
     if (d > R - 12) { wx = R + ((wx - R) / d) * (R - 12); wz = R + ((wz - R) / d) * (R - 12); }
     pin(mx, wx, wz + 6, 6);
@@ -160,9 +180,9 @@ function drawCrosshair(dt) {
   if (G.state !== 'play' || mapOpen) return;
   const w = WEAPONS[G.weapon], p = G.player;
   const mv = G.playerCar ? 1.6 : Math.min(1, Math.hypot(p.vx, p.vz) / 8);
-  const want = 5 + (w.spread ? w.spread * 90 : 0) * (1 + mv) + (p.cool > 0 ? 4 : 0);
+  const want = 5 + (w.spread ? w.spread * 90 : 0) * (1 + mv) + (G.bloom || 0) * 110;
   open += (want - open) * Math.min(1, dt * 12);
-  const ln = 6, col = G.reloadT > 0 ? '#ffd23f' : '#ffffff';
+  const ln = 6, col = G.reloadT > 0 ? '#ffd23f' : G.aimHot ? '#ff5a5a' : '#ffffff';
   for (const [col2, lw] of [['#120c1c', 4], [col, 2]]) {
     xc.strokeStyle = col2; xc.lineWidth = lw; xc.beginPath();
     xc.moveTo(C - open - ln, C); xc.lineTo(C - open, C); xc.moveTo(C + open, C); xc.lineTo(C + open + ln, C);
@@ -190,19 +210,19 @@ export function showWheel(on) { el.wheel.style.display = on ? 'block' : 'none'; 
 export function wheelPick(dx, dy) {
   if (Math.hypot(dx, dy) < 20) return -1;
   const a = Math.atan2(dx, -dy); // 0 = up, clockwise
-  return ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4;
+  return ((Math.round(a / (Math.PI / 3)) % 6) + 6) % 6;
 }
 export function drawWheel(sel) {
   const s = 180, c = s / 2; wc.clearRect(0, 0, s, s);
-  for (let i = 0; i < 4; i++) {
-    const a0 = -Math.PI / 2 + (i - 0.5) * (Math.PI / 2), a1 = a0 + Math.PI / 2;
+  for (let i = 0; i < 6; i++) {
+    const a0 = -Math.PI / 2 + (i - 0.5) * (Math.PI / 3), a1 = a0 + Math.PI / 3;
     wc.beginPath(); wc.moveTo(c, c); wc.arc(c, c, 84, a0, a1); wc.closePath();
     wc.fillStyle = i === sel ? '#ffd23fdd' : '#120c1ccc'; wc.fill(); wc.strokeStyle = '#120c1c'; wc.lineWidth = 3; wc.stroke();
-    const am = (a0 + a1) / 2; const tx = c + Math.cos(am) * 52, ty = c + Math.sin(am) * 52;
-    wc.fillStyle = i === sel ? '#120c1c' : '#fff'; wc.font = 'bold 12px monospace'; wc.textAlign = 'center';
-    if (!G.owned[i]) { wc.fillStyle = '#6b6580'; wc.fillText(WEAPONS[i].name, tx, ty); wc.fillText('LOCKED', tx, ty + 13); continue; }
+    const am = (a0 + a1) / 2; const tx = c + Math.cos(am) * 56, ty = c + Math.sin(am) * 56;
+    wc.fillStyle = i === sel ? '#120c1c' : '#fff'; wc.font = 'bold 10px monospace'; wc.textAlign = 'center';
+    if (!G.owned[i]) { wc.fillStyle = '#6b6580'; wc.fillText(WEAPONS[i].name, tx, ty); wc.fillText('LOCKED', tx, ty + 11); continue; }
     wc.fillText(WEAPONS[i].name, tx, ty);
-    if (i > 0) wc.fillText(G.mag[i] + G.ammo[i] + '', tx, ty + 13);
+    if (i > 0) wc.fillText(G.mag[i] + G.ammo[i] + '', tx, ty + 11);
   }
   wc.beginPath(); wc.arc(c, c, 22, 0, Math.PI * 2); wc.fillStyle = '#120c1c'; wc.fill();
 }
@@ -221,6 +241,7 @@ export function updateHUD(dt) {
   const car = G.playerCar;
   set('carhpbar', 'display', car ? 'block' : 'none');
   if (car) set('carhp', 'width', Math.max(0, (car.hp / car.maxHp) * 100) + '%');
+  set('rpm', 'display', car ? 'block' : 'none'); if (car) { el.rpm.firstElementChild.style.width = Math.round(Math.min(1, engineState.rpm) * 100) + '%'; el.rpm.dataset.g = car.reversing ? 'R' : engineState.gear; el.rpm.classList.toggle('red', engineState.rpm > 0.93); }
   set('speed', 'html', car ? `${Math.round(car.speed * 4.2)}<small> KM/H</small>` : '');
   const w = WEAPONS[G.weapon];
   set('weapon', 'html', G.weapon ? `${w.name}<br><span class="ammo">${G.reloadT > 0 ? 'RELOAD' : G.mag[G.weapon] + '<span style="color:#fff;font-size:15px"> / ' + G.ammo[G.weapon] + '</span>'}</span>` : w.name);
@@ -228,6 +249,8 @@ export function updateHUD(dt) {
   drawCrosshair(dt);
   set('cash', 'html', '$' + String(G.cash).padStart(7, '0').replace(/^0+(?=\d)/, (z) => '<span style="opacity:.35">' + z + '</span>'));
   if (deltaT > 0) { deltaT -= dt; if (deltaT <= 0) el.cashdelta.style.opacity = 0; }
+  if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) el.banner.style.opacity = 0; }
+  if (radioT > 0) { radioT -= dt; if (radioT <= 0) el.radio.style.opacity = 0; }
   if (saveT > 0) { saveT -= dt; if (saveT <= 0) el.savetag.style.opacity = 0; }
   if (districtT > 0) { districtT -= dt; if (districtT <= 0) el.district.style.opacity = 0; }
   set('arrestbar', 'display', G.arrest > 0.05 ? 'block' : 'none');

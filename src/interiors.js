@@ -158,7 +158,7 @@ function store(name) {
   else spot(room, 4, 4.3, () => (G.weapon > 0 && !room.robbed && !clerk.dead ? 'E  ROB the register' : 'E  buy a snack  $5'), () => {
     if (G.weapon > 0 && !room.robbed && !clerk.dead) {
       room.robbed = true; const amt = 80 + ((R() * 170) | 0);
-      shop.give(amt); shop.toast(`Grabbed $${amt} from the till`, 2); sfx('star');
+      shop.give(amt); shop.toast(`Grabbed $${amt} from the till`, 2); sfx('cash'); G.fn.event && G.fn.event('till');
       clerk.state = 'cower'; clerk.stateT = 1e9; clerk.fromX = G.player.x; clerk.fromZ = G.player.z;
       shop.crime(55);
     } else if (shop.pay(5)) { shop.heal(15); shop.toast('+15 health', 1.2); sfx('star'); }
@@ -178,15 +178,15 @@ function gunShop() {
   for (let k = 0; k < 4; k++) box(room, -6 + k * 0.9, 4.0, 0.8, 0.6, 0.5, '#4f5d2f');
   npc(room, 0, 0.6, 0, { tough: true });
   // each weapon: buy it once, then the same spot sells its ammo
-  const GUNS = [[1, 'Pistol', 150, 24, 30], [2, 'SMG', 450, 60, 60], [3, 'Shotgun', 650, 12, 50]];
+  const GUNS = [[1, 'Pistol', 150, 24, 30], [2, 'SMG', 450, 60, 60], [3, 'Shotgun', 650, 12, 50], [4, 'Rifle', 1400, 50, 90], [5, 'Grenade', 120, 2, 110]];
   GUNS.forEach(([w, nm, price, rounds, ammoCost], i) => {
-    const x = -4.5 + i * 3;
+    const x = -5.4 + i * 2.1;
     spot(room, x, 2.7, () => (shop.owns(w) ? `E  ${nm} ammo x${rounds}  $${ammoCost}` : `E  buy ${nm}  $${price}`), () => {
       if (shop.owns(w)) { if (shop.pay(ammoCost)) { G.ammo[w] += rounds; shop.toast(`+${rounds} ${nm} rounds`, 1.2); sfx('buy'); } }
       else if (shop.pay(price)) { shop.giveWeapon(w); shop.toast(`${nm} bought. Press ${w + 1} to equip`, 2); sfx('buy'); }
     });
   });
-  spot(room, 4.5, 2.7, () => (shop.armor() >= 100 ? 'Body armor: already full' : `E  body armor  $${Math.ceil((100 - shop.armor()) * 2)}`), () => {
+  spot(room, 5.4, 2.7, () => (shop.armor() >= 100 ? 'Body armor: already full' : `E  body armor  $${Math.ceil((100 - shop.armor()) * 2)}`), () => {
     const cost = Math.ceil((100 - shop.armor()) * 2); if (cost <= 0) return;
     if (shop.pay(cost)) { shop.setArmor(100); shop.toast('Armor on', 1.2); sfx('buy'); }
   });
@@ -386,7 +386,7 @@ function bank() {
   spot(room, 8.5, -5.8, () => (room.robbed ? 'The vault is empty' : G.weapon > 0 ? 'E  CRACK THE VAULT' : 'You need a gun out for this'), () => {
     if (room.robbed || G.weapon === 0) return;
     room.robbed = true; shop.give(1500); shop.toast('$1500 from the vault! Get out!', 2.5);
-    sfx('boom'); shop.crime(320); void guard;
+    sfx('boom'); shop.crime(320); G.fn.event && G.fn.event('vault'); void guard;
   });
   return room;
 }

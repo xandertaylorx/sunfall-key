@@ -408,7 +408,7 @@ function breakable(kind, fn) {
 }
 let propMesh = null;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), dmats = new Map();
-W.debris = []; W.fountains = []; W.anims = [];
+W.debris = []; W.fountains = []; W.phones = []; W.anims = [];
 export function smashProp(b, vx, vz) {
   removeAABB(b);
   const br = b.breakable;
@@ -421,9 +421,10 @@ export function smashProp(b, vx, vz) {
   }
   propMesh.instanceMatrix.needsUpdate = true;
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+  if (br.kind === 'phone') W.phones = W.phones.filter((p) => Math.hypot(p.x - cx, p.z - cz) > 1);
   if (br.kind === 'hydrant') W.fountains.push({ x: cx, z: cz, t: 10 });
   if (br.kind === 'phone' || br.kind === 'news') for (let k = 0; k < 8; k++) particle(cx, 1, cz, (Math.random() - 0.5) * 6, 2 + Math.random() * 4, (Math.random() - 0.5) * 6, 0.6, 0.12, '#cfefff', { g: 20, bounce: 0.3 });
-  sfx('crash', cx, cz);
+  sfx(br.kind === 'planter' || br.kind === 'umbrella' || br.kind === 'mail' ? 'wood' : 'clang', cx, cz); if (br.kind === 'phone') sfx('glass', cx, cz);
 }
 function updateDebris(dt) {
   for (let i = W.debris.length - 1; i >= 0; i--) {
@@ -786,7 +787,7 @@ function streetFurniture(b) {
       else if (k === 'news') { prop(x, 0.25, z, 0.5, 1.0, 0.45, ['#d62828', '#1d4ed8', '#f4d35e'][(R() * 3) | 0]); }
       else if (k === 'mail') { prop(x, 0.25, z, 0.12, 1.0, 0.12, '#6b4a2a'); prop(x, 1.25, z, 0.35, 0.3, 0.55, ['#2a2a2a', '#d62828', '#f1faee'][(R() * 3) | 0]); }
       else if (k === 'planter') { prop(x, 0.25, z, 1.1, 0.5, 1.1, '#9c8f7a'); prop(x, 0.75, z, 0.9, 0.5, 0.9, '#4f9a44'); }
-      else if (k === 'phone') { prop(x, 0.25, z, 0.9, 2.2, 0.9, '#2b6cb0'); prop(x, 2.45, z, 1.0, 0.15, 1.0, '#1e3a5f'); }
+      else if (k === 'phone') { W.phones.push({ x, z, vert }); prop(x, 0.25, z, 0.9, 2.2, 0.9, '#2b6cb0'); prop(x, 2.45, z, 1.0, 0.15, 1.0, '#1e3a5f'); }
       else if (k === 'bikes') { for (let q = -1; q <= 1; q++) prop(x + (vert ? 0 : q * 0.6), 0.25, z + (vert ? q * 0.6 : 0), vert ? 1.5 : 0.08, 0.7, vert ? 0.08 : 1.5, ['#e63946', '#3a86ff', '#ffbe0b'][q + 1]); }
       });
     }
