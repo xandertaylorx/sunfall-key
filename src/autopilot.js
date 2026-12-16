@@ -7,7 +7,7 @@
 //           and drives it briskly.
 import { G, clamp, wrapAngle } from './engine.js';
 import { W, neighbor, nearAABBs, surfaceAt, groundY, lightState } from './world.js';
-import { Car, roadAt } from './vehicles.js';
+import { Car, forecastTraffic, roadAt } from './vehicles.js';
 import { clearGround, findGetawayRoute, terrainSpeeds } from './getaway.js';
 
 const H = W.RW / 2, DIR = ['E', 'W', 'N', 'S'];
@@ -76,13 +76,13 @@ function buildLine(car, r, fast) {
   const pts = []; let carry = 0;
   for (let i = 1; i < raw.length; i++) { const a = raw[i - 1], b = raw[i], d = Math.hypot(b.x - a.x, b.z - a.z); if (d < 1e-3) continue; for (let s = carry; s < d; s += STEP) pts.push({ x: a.x + ((b.x - a.x) * s) / d, z: a.z + ((b.z - a.z) * s) / d, dx: (b.x - a.x) / d, dz: (b.z - a.z) / d }); carry = (carry + Math.ceil((d - carry) / STEP) * STEP) - d; if (carry < 0) carry = 0; }
   if (pts.length < 2) { const a = way[0], b = way[way.length - 1], d = Math.hypot(b.x - a.x, b.z - a.z) || 1, u = { dx: (b.x - a.x) / d, dz: (b.z - a.z) / d }; pts.length = 0; pts.push({ ...a, ...u }, { ...b, ...u }); }
-  const T = car.T, brake = fast ? T.brake * 0.56 : 8, n = pts.length;
+  const T = car.T, brake = fast ? T.brake * 0.77 : 8, n = pts.length;
   const terrain = fast ? r.terrain || terrainSpeeds(car) : null;
   for (let i = 0; i < n; i++) {
     const p = pts[i], a = pts[Math.max(0, i - 2)], b = pts[Math.min(n - 1, i + 2)];
     const k = Math.abs(wrapAngle(Math.atan2(b.dx, b.dz) - Math.atan2(a.dx, a.dz))) / (4 * STEP);
     const surface = terrain?.[surfaceAt(p.x, p.z)], top = surface ? surface.cruise : 17;
-    const grip = surface ? surface.grip * 0.36 : (1 - 0.2 * G.rain) * 0.3;
+    const grip = surface ? surface.grip * 0.53 : (1 - 0.2 * G.rain) * 0.3;
     p.v = Math.min(top, k > 0.004 ? Math.sqrt((T.gripF + T.gripR) * grip / k) : top);
   }
   if (!r.continuous) pts[n - 1].v = 3;
@@ -98,18 +98,31 @@ function locate(pts, x, z, i, back = 3, fwd = 14) {
 // ---------- looking ahead ----------
 const FAST_L = [0, 1.3, -1.3, 2.6, -2.6, 4, -4, 5.6, -5.6, 7.6, -7.6, 9.2, -9.2], CALM_L = [2.6, 1.2, 4, -1, -2.6, 5.4], SPEEDS = [1, 0.72, 0.42, 0.1];
 const DT = 0.12, STEPS = 19;
-function obstacles(car, R) {
+function obstacles(car, R, forecast = false) {
   const out = [];
-  for (const o of G.cars) { if (o === car || o.sinking !== undefined || Math.abs(o.x - car.x) > R || Math.abs(o.z - car.z) > R) continue; const e = o.T.len / 2 - o.T.w / 2; out.push({ x: o.x, z: o.z, vx: o.sleep ? 0 : o.vx, vz: o.sleep ? 0 : o.vz, ex: Math.sin(o.a) * e, ez: Math.cos(o.a) * e, r: o.T.w / 2, w: 1, reach: o.T.len / 2, cop: o.isCopUnit && !o.wreck }); }
+  for (const o of G.cars) {
+    if (o === car || o.sinking !== undefined || Math.abs(o.x - car.x) > R || Math.abs(o.z - car.z) > R) continue;
+    const l = o.T.len / 2 + 0.1, r = o.T.w / 2, fx = Math.sin(o.a), fz = Math.cos(o.a), e = l - r;
+    const frames = forecast ? forecastTraffic(o, FAST_DT, FAST_STEPS) : null;
+    const track = frames?.map(({ x, z, a }) => ({ x, z, fx: Math.sin(a), fz: Math.cos(a), l, w: r }));
+    out.push({ x: o.x, z: o.z, vx: o.sleep ? 0 : o.vx, vz: o.sleep ? 0 : o.vz, ex: fx * e, ez: fz * e, r, w: 1, reach: l,
+      cop: o.isCopUnit && !o.wreck, body: { x: o.x, z: o.z, fx, fz, l, w: r }, track });
+  }
   for (const p of G.peds) { if (p.inCar || p.inside || p.interiorNpc || p.dead || Math.abs(p.x - car.x) > R || Math.abs(p.z - car.z) > R) continue; out.push({ x: p.x, z: p.z, vx: p.vx || 0, vz: p.vz || 0, ex: 0, ez: 0, ped: true, r: 0.5, w: p.isCop ? 0.35 : 0.8, reach: 0.5, cop: p.isCop }); }
   for (const s of G.strips || []) if (Math.abs(s.x - car.x) < R && Math.abs(s.z - car.z) < R) out.push({ x: s.x, z: s.z, vx: 0, vz: 0, ex: -s.dz * 5.6, ez: s.dx * 5.6, r: 0.7, w: 0.5, reach: 6.4, bar: true });
-  const hl = car.T.len / 2 - car.T.w / 2, ex = Math.sin(car.a) * hl, ez = Math.cos(car.a) * hl; for (const o of out) o.g0 = gap(car.x, car.z, ex, ez, car.T.w / 2, o, 0);
+  const hl = car.T.len / 2 - car.T.w / 2, fx = Math.sin(car.a), fz = Math.cos(car.a);
+  for (const o of out) {
+    o.g0 = gap(car.x, car.z, fx * hl, fz * hl, car.T.w / 2, o, 0);
+    o.overlap = o.body && hitsBox(car.x, car.z, fx, fz, car.T.len / 2 + 0.1, car.T.w / 2, o.body);
+  }
   return out;
 }
 // gap between our body (a capsule) and an obstacle at time t
-function gap(x, z, ex, ez, r, o, t) {
-  const ox = o.x + o.vx * t, oz = o.z + o.vz * t; let m = 1e9; const q = o.bar ? 4 : o.ex || o.ez ? 1 : 0;
-  for (let i = -1; i <= 1; i++) { const px = x + ex * i, pz = z + ez * i; for (let j = -q; j <= q; j++) { const k = q ? j / q : 0, d = (px - ox - o.ex * k) ** 2 + (pz - oz - o.ez * k) ** 2; if (d < m) m = d; } }
+function gap(x, z, ex, ez, r, o, t, pose) {
+  const ox = pose?.x ?? o.x + o.vx * t, oz = pose?.z ?? o.z + o.vz * t;
+  const a = pose ? pose.fx * (pose.l - pose.w) : o.ex, b = pose ? pose.fz * (pose.l - pose.w) : o.ez;
+  let m = 1e9; const q = o.bar ? 4 : a || b ? 1 : 0;
+  for (let i = -1; i <= 1; i++) { const px = x + ex * i, pz = z + ez * i; for (let j = -q; j <= q; j++) { const k = q ? j / q : 0, d = (px - ox - a * k) ** 2 + (pz - oz - b * k) ** 2; if (d < m) m = d; } }
   return Math.sqrt(m) - r - o.r;
 }
 function calmRollout(car, P, l, sf, obs, stopAt, abort) {
@@ -161,56 +174,76 @@ function resetProbe(car) {
   Object.assign(probe, { x, z, a, vx, vz, av, steerA, T, id, flats, hp, maxHp, driver: 'player' });
 }
 
-function fastClear(car, obs, time, margin) {
+function fastClear(car, obs, time, margin, step = 0) {
   const fx = Math.sin(car.a), fz = Math.cos(car.a), hl = car.T.len * 0.5 - car.T.w * 0.5;
   const radius = car.T.w * 0.5 + margin, ex = fx * hl, ez = fz * hl;
   if (!clearGround(car.x + ex, car.z + ez, radius) || !clearGround(car.x - ex, car.z - ez, radius)) return Infinity;
   let cost = 0;
   for (const o of obs) {
-    const ox = o.x + o.vx * time - car.x, oz = o.z + o.vz * time - car.z;
+    const pose = step > 0 ? o.track?.[step] : null;
+    const ox = (pose?.x ?? o.x + o.vx * time) - car.x, oz = (pose?.z ?? o.z + o.vz * time) - car.z;
     const range = hl + radius + o.reach + (o.cop ? 7 : 1.6);
     if (Math.abs(ox) > range || Math.abs(oz) > range) continue;
-    // An obstacle already inside the buffer can move away without holding the car in place.
-    const g = gap(car.x, car.z, ex, ez, car.T.w * 0.5, o, time);
-    if (g < Math.min(margin, o.g0 - 0.06)) return Infinity;
-    if (o.cop && g < 7) cost += (7 - Math.max(0, g)) * 0.24;
-    else if (g < 1.3) cost += (1.3 - Math.max(0, g)) * 0.24;
+    const g = gap(car.x, car.z, ex, ez, car.T.w * 0.5, o, time, pose);
+    if (o.body && g < 1.3) {
+      const box = pose || { ...o.body, x: ox + car.x, z: oz + car.z };
+      const pad = Math.min(margin, 0.19), l = car.T.len / 2 + 0.1;
+      if (hitsBox(car.x, car.z, fx, fz, l + pad, car.T.w / 2 + pad, box)) {
+        const leaving = g > o.g0 + 0.015;
+        if (!leaving || (!o.overlap && hitsBox(car.x, car.z, fx, fz, l, car.T.w / 2, box))) return Infinity;
+      }
+    } else if (!o.body && g < Math.min(margin, o.g0 - 0.06)) return Infinity;
+    if (o.cop && g < 6) cost += (6 - Math.max(0, g)) * (ox * fx + oz * fz > 0 ? 0.09 : 0.035);
+    else if (g < 0.95) cost += (0.95 - Math.max(0, g)) * 0.11;
   }
   return cost;
 }
 
 function fastInput(car, line, i, offset, speed, input) {
-  const v = car.fwdSpeed, ld = 4 + Math.max(0, v) * 0.37;
+  const v = car.fwdSpeed, ld = 3.2 + Math.max(0, v) * 0.29;
   const q = line.pts[Math.min(line.pts.length - 1, i + Math.round(ld / STEP))];
-  const angle = wrapAngle(Math.atan2(q.x - q.dz * offset - car.x, q.z + q.dx * offset - car.z) - car.a);
+  const dx = q.x - q.dz * offset - car.x, dz = q.z + q.dx * offset - car.z;
+  const angle = wrapAngle(Math.atan2(dx, dz) - car.a);
+  const curvature = 2 * Math.sin(angle) / Math.max(3, Math.hypot(dx, dz));
   const terrain = line.terrain[surfaceAt(car.x, car.z)];
-  let target = Math.min(line.pts[i].v, terrain.cruise) * speed;
-  if (Math.abs(angle) > 0.62) target = Math.min(target, (11 - 3.4 * Math.min(2, Math.abs(angle))) * Math.sqrt(terrain.grip));
-  input.steer = Math.abs(angle) > 1.45 ? Math.sign(angle) : clamp(Math.atan(2 * car.T.len * 0.62 * Math.sin(angle) / ld) / car.maxSteer(), -1, 1);
-  input.thr = target < 0.2 ? (Math.abs(v) > 0.7 ? -Math.sign(v) : 0) : clamp((target - v) * 0.62, -1, 1);
+  const corner = Math.sqrt((car.T.gripF + car.T.gripR) * terrain.grip * 0.68 / Math.max(0.015, Math.abs(curvature)));
+  let target = Math.min(line.pts[i].v, terrain.cruise, corner) * speed;
+  if (Math.abs(angle) > 1.35) target = Math.min(target, 8.5 * Math.sqrt(terrain.grip));
+  const diff = target - v;
+  input.steer = Math.abs(angle) > 1.45 ? Math.sign(angle) : clamp(Math.atan(car.T.len * 0.62 * curvature) / car.maxSteer(), -1, 1);
+  if (target < 0.2) input.thr = Math.abs(v) > 0.7 ? -Math.sign(v) : 0;
+  else if (diff >= 0) input.thr = clamp(0.2 + diff * 0.59, 0, 1);
+  else input.thr = diff > -0.7 ? 0.13 : clamp((diff + 0.7) * 0.46, -1, 0);
   input.hb = target < 0.2 && Math.abs(v) < 1.4;
   return input;
 }
 
 const trial = { thr: 0, steer: 0, hb: false }, FAST_DT = 0.09, FAST_STEPS = 25;
-function fastRollout(car, p, offset, speed, obs) {
-  resetProbe(car);
-  let i = p.i, cost = Math.abs(offset) * 0.19 + Math.abs(offset - p.l) * 0.16;
-  let forward = 0;
-  for (let step = 1; step <= FAST_STEPS; step++) {
+const PACES = [1, 0.87, 0.69, 0.48, 0.25, 0];
+
+function fastRollout(p, start, offset, speed, obs, from, to) {
+  const { x, z, a, vx, vz, av, steerA } = start;
+  Object.assign(probe, { x, z, a, vx, vz, av, steerA });
+  let i = start.i, cost = start.cost + Math.abs(offset - start.offset) * 0.12;
+  for (let step = from + 1; step <= to; step++) {
     fastInput(probe, p.line, i, offset, speed, trial);
     for (let j = 0; j < 3; j++) {
       probe.surf = surfaceAt(probe.x, probe.z);
       probe.stepOnce(FAST_DT / 3, trial);
     }
-    const risk = fastClear(probe, obs, step * FAST_DT, 0.23 + probe.speed * 0.012);
-    if (!Number.isFinite(risk)) return Infinity;
+    const risk = fastClear(probe, obs, step * FAST_DT, 0.12 + probe.speed * 0.004, step);
+    if (!Number.isFinite(risk)) return null;
     i = locate(p.line.pts, probe.x, probe.z, i, 2, 5);
-    const point = p.line.pts[i];
-    forward = (probe.x - point.x) * point.dx + (probe.z - point.z) * point.dz;
-    cost += risk + Math.abs(probe.slip) * 0.025 + Math.abs(offset) * 0.008;
+    cost += risk + Math.abs(probe.slip) * 0.018 + Math.abs(offset) * 0.012;
   }
-  return cost - ((i - p.i) * STEP + clamp(forward, -STEP, STEP)) * 1.04;
+  const point = p.line.pts[i];
+  const forward = (probe.x - point.x) * point.dx + (probe.z - point.z) * point.dz;
+  const progress = (i - p.i) * STEP + clamp(forward, -STEP, STEP);
+  return {
+    x: probe.x, z: probe.z, a: probe.a, vx: probe.vx, vz: probe.vz, av: probe.av, steerA: probe.steerA,
+    i, cost, offset, score: cost - progress - Math.max(0, probe.fwdSpeed) * 0.36,
+    first: start.first || { offset, speed },
+  };
 }
 
 function stopFast(car) {
@@ -238,21 +271,50 @@ function guardFast(car, input, dt) {
 }
 
 function driveFast(car, p, dt) {
-  const v = car.fwdSpeed;
   if (p.planT <= 0) {
-    p.planT = 0.15;
-    const obs = obstacles(car, 25 + Math.abs(v) * 2.7);
-    let best = Infinity;
-    p.sf = 0;
-    for (const offset of FAST_L) for (const speed of [1, 0.72, 0.42, 0.17, 0]) {
-      const score = fastRollout(car, p, offset, speed, obs);
-      if (score < best) { best = score; p.l = offset; p.sf = speed; }
-      if (speed === 1 && Number.isFinite(score)) break;
-    }
+    p.planT = 0.12;
+    const obs = obstacles(car, 27 + car.speed * 2.7, true);
+    const plan = planFast(car, p, obs);
+    p.l = plan?.offset ?? 0;
+    p.sf = plan?.speed ?? 0;
   }
   if (p.sf > 0) fastInput(car, p.line, p.i, p.l, p.sf, out);
   else stopFast(car);
   return guardFast(car, out, dt);
+}
+
+function planFast(car, p, obs) {
+  resetProbe(car);
+  const { x, z, a, vx, vz, av, steerA } = car;
+  const seed = { x, z, a, vx, vz, av, steerA, i: p.i, cost: 0, offset: p.l };
+  const linePoint = p.line.pts[p.i];
+  const lane = clamp((z - linePoint.z) * linePoint.dx - (x - linePoint.x) * linePoint.dz, -9.2, 9.2);
+  const straight = fastRollout(p, seed, p.l, 1, obs, 0, FAST_STEPS);
+  // A clear line at full throttle needs no search. Recenter only if it is just as quick.
+  const center = p.l ? fastRollout(p, seed, 0, 1, obs, 0, FAST_STEPS) : straight;
+  const direct = center && (!straight || center.score < straight.score + 0.15) ? center : straight;
+  if (direct && direct.cost < 0.85 && direct.score < -car.speed * 1.5 - 4) return direct.first;
+
+  // Search time slices, so the car can accelerate through one opening and pick a
+  // different lane for the next instead of requiring one clear lane the whole way.
+  const offsets = [...new Set([p.l, Math.round(lane * 2) / 2, ...FAST_L])];
+  let pool = [seed], from = 0;
+  for (const to of [7, 15, FAST_STEPS]) {
+    const options = new Map();
+    for (const start of pool) {
+      const lanes = from ? [...new Set([start.offset, 0, -2.6, 2.6, -5.6, 5.6, -9.2, 9.2])] : offsets;
+      for (const offset of lanes) for (const speed of PACES) {
+        const next = fastRollout(p, start, offset, speed, obs, from, to);
+        if (!next) continue;
+        const key = `${offset},${Math.round(Math.hypot(next.vx, next.vz) / 6)}`;
+        if (!options.has(key) || next.score < options.get(key).score) options.set(key, next);
+      }
+    }
+    if (!options.size) return direct?.first || null;
+    pool = [...options.values()].sort((a, b) => a.score - b.score).slice(0, 7);
+    from = to;
+  }
+  return direct && direct.score < pool[0].score ? direct.first : pool[0].first;
 }
 
 // ---------- driving ----------
@@ -273,7 +335,7 @@ export function pilotDrive(car, dest, dt, fast, pursuit = false) {
   const shortEscape = !dest && here && P.line.pts.length - P.i < 14;
   const retry = (lost || shortEscape) && !P.noRoute && P.routeT < 1.3;
   if (!P.turn && (P.routeT <= 0 || moved || P.fast !== fast || retry)) {
-    P.routeT = fast ? 1.65 : 2.5;
+    P.routeT = fast ? (dest ? 1.8 : 2.4) : 2.5;
     P.dest = dest ? { x: dest.x, z: dest.z } : null;
     const next = P.line && P.line.marks.find((m) => m.i > P.i);
     const r = fast ? findGetawayRoute(car, dest, pursuit) || (dest && findRoute(car, dest, true, next?.n)) : findRoute(car, dest, false, next?.n);

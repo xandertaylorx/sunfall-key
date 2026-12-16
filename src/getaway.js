@@ -20,7 +20,7 @@ export function terrainSpeeds(car) {
       else hi = v;
     }
     const grip = s.grip * (1 - 0.2 * G.rain) * (1 - 0.14 * car.flats);
-    return [name, { cruise: name === 'water' ? 0 : clamp(lo * 0.93, 3, 38), grip }];
+    return [name, { cruise: name === 'water' ? 0 : clamp(lo * 0.985, 3, 50), grip }];
   }));
 }
 
@@ -153,9 +153,10 @@ export function findGetawayRoute(car, dest, pursuit) {
   const times = new Float64Array(count).fill(Infinity), prev = new Int32Array(count).fill(-1), open = [];
   const heading = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
   for (const start of starts) {
-    const ahead = Math.sin(car.a) * (start.p.x - car.x) + Math.cos(car.a) * (start.p.z - car.z);
-    times[start.id] = start.cost + (ahead < -2 ? 2.8 : 0);
-    push(open, { ...start, g: times[start.id], f: times[start.id] + h(start.p), a: car.a });
+    const a = start.d > 2.5 ? heading(car, start.p) : car.a;
+    const turn = 1 - Math.cos(a - car.a);
+    times[start.id] = start.cost + turn * (1.25 + car.speed * 0.052);
+    push(open, { ...start, g: times[start.id], f: times[start.id] + h(start.p), a });
   }
 
   let best = -1, score = Infinity, fallback = -1, fallbackScore = Infinity;
@@ -178,7 +179,9 @@ export function findGetawayRoute(car, dest, pursuit) {
         if (unit && moved > 70 && !lineOfSight(unit.x, unit.z, current.p.x, current.p.z)) covered = true;
         const search = G.search;
         const beyond = search ? clamp((Math.hypot(current.p.x - search.x, current.p.z - search.z) - search.r) / 25, -2, 2) : 0;
-        const rank = current.g + costs[current.id] * 3 - moved * 0.105 - closest * 0.14 - beyond * 1.9 - (covered ? 2.5 : 0);
+        const forward = Math.cos(heading(car, current.p) - car.a);
+        const rank = current.g + costs[current.id] * 3 - moved * 0.105 - closest * 0.14 - beyond * 1.9
+          - (covered ? 2.5 : 0) - forward * Math.min(2.4, car.speed * 0.067);
         if (moved > 72 && rank < score) { best = current.id; score = rank; }
         if (rank < fallbackScore) { fallback = current.id; fallbackScore = rank; }
       }
@@ -208,11 +211,38 @@ export function findGetawayRoute(car, dest, pursuit) {
   points.push({ x: car.x, z: car.z });
   points.reverse();
   if (exact) points.push({ x: dest.x, z: dest.z });
-  // Remove collinear grid points before rounding the bends.
-  const path = points.filter((p, i) => {
-    if (i === 0 || i === points.length - 1) return true;
-    const a = points[i - 1], b = points[i + 1];
-    return Math.abs(Math.sin(heading(a, p) - heading(p, b))) > 0.03 || Math.cos(heading(a, p) - heading(p, b)) < 0;
-  });
+  // Cut out short grid zigzags when a single arc has equivalent travel time and exposure.
+  const sampleCost = (a, b) => {
+    const d = Math.hypot(a.x - b.x, a.z - b.z), speed = terrain[surfaceAt(a.x, a.z)].cruise;
+    const sec = travel(a, b, speed, terrain[surfaceAt(b.x, b.z)].cruise);
+    if (!Number.isFinite(sec)) return Infinity;
+    const samples = Math.max(1, Math.ceil(d / 3));
+    let danger = 0;
+    for (let i = 0; i < samples; i++) {
+      const t = (i + 0.5) / samples;
+      const col = clamp(Math.round((a.x + (b.x - a.x) * t - x0) / CELL), 0, width - 1);
+      const row = clamp(Math.round((a.z + (b.z - a.z) * t - z0) / CELL), 0, height - 1);
+      danger += costs[row * width + col];
+    }
+    return sec + danger * d / (CELL * samples);
+  };
+  const path = [points[0]];
+  let incoming = car.a;
+  for (let i = 0; i < points.length - 1;) {
+    const a = points[i], end = Math.min(points.length - 1, i + 8);
+    let pick = i + 1, original = 0, before = incoming;
+    for (let j = i + 1; j <= end; j++) {
+      const b = points[j], step = heading(points[j - 1], b);
+      original += sampleCost(points[j - 1], b) + 0.7 * (1 - Math.cos(step - before));
+      before = step;
+      const direct = heading(a, b), outgoing = j + 1 < points.length ? heading(b, points[j + 1]) : step;
+      const turn = 0.7 * (1 - Math.cos(direct - incoming)) + 0.7 * (1 - Math.cos(outgoing - direct));
+      const shortcut = sampleCost(a, b);
+      if (Number.isFinite(shortcut) && shortcut + turn <= original + 0.14 + 0.7 * (1 - Math.cos(outgoing - step))) pick = j;
+    }
+    incoming = heading(a, points[pick]);
+    path.push(points[pick]);
+    i = pick;
+  }
   return { start: path[0], nodes: path.slice(1, -1), goal: path.at(-1), terrain, continuous: !dest, grid: true };
 }

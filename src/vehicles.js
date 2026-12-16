@@ -700,6 +700,44 @@ function along(ai, car, idx) {
   for (let k = ai.k + 1; k <= idx && k < pts.length; k++) { d += Math.hypot(pts[k].x - px, pts[k].z - pz); px = pts[k].x; pz = pts[k].z; }
   return d;
 }
+
+// Fast autodrive can see the route each traffic driver is following. Predict
+// when they will occupy a gap, including a turn or a stop at the lights.
+export function forecastTraffic(car, dt, steps) {
+  const ai = car.ai;
+  if (!car.driver || car.sleep || car.wreck || !ai || ai.direct || ai.revT > 0
+    || ai.mode === 'pursuit' || car.racer || ai.pts.length < 2 || car.fwdSpeed < -0.5) return null;
+  const origin = lookahead(ai, car, 0, {});
+  if (origin.end || Math.hypot(origin.x - car.x, origin.z - car.z) > 6) return null;
+
+  const stop = ai.stops.find((s) => s.idx > ai.k && s.n.light);
+  const stopAt = stop ? along(ai, car, stop.idx) - car.T.len * 0.5 + 0.6 : Infinity;
+  const offset = ai.offset || 0;
+  const dx = car.x - origin.x - origin.dz * offset, dz = car.z - origin.z + origin.dx * offset;
+  let v = Math.max(0, car.fwdSpeed), distance = 0;
+  const samples = [{ x: car.x, z: car.z, a: car.a }];
+  for (let i = 1; i <= steps; i++) {
+    const t = i * dt;
+    const ahead = lookahead(ai, car, distance + 11 + v * 0.4, {});
+    const near = lookahead(ai, car, distance, {});
+    const turn = Math.abs(wrapAngle(Math.atan2(ahead.x - near.x, ahead.z - near.z) - Math.atan2(near.dx, near.dz)));
+    let target = Math.max(0, ai.cruise);
+    if (turn > 0.3) target = Math.min(target, Math.max(7, 14 - turn * 7));
+    if (ai.mode === 'toSpot') target = Math.min(target, 6);
+    if (car.braking && t < 0.55) target = Math.min(target, Math.max(0, car.fwdSpeed - 3.5 * t));
+    if (stop && stopAt >= distance && !ai.panic && !ai.reckless && lightState(stop.n, stop.axis, G.time + t) !== 'G') {
+      target = Math.min(target, Math.sqrt(12 * (stopAt - distance)));
+    }
+    const nextSpeed = v + clamp(target - v, -12 * dt, 4 * dt);
+    distance += (v + nextSpeed) * 0.5 * dt;
+    v = nextSpeed;
+    const p = lookahead(ai, car, distance, {});
+    const keep = Math.exp(-t * 2.4);
+    const a = p.end ? samples[i - 1].a : Math.atan2(p.dx, p.dz);
+    samples.push({ x: p.x + p.dz * offset + dx * keep, z: p.z - p.dx * offset + dz * keep, a: a + wrapAngle(car.a - a) * keep });
+  }
+  return samples;
+}
 const LA = {}, LB = {}, LC = {};
 
 // ---------- fast driving: police pursuit and street racing ----------

@@ -112,9 +112,9 @@ for (const n of W.nodes) {
   if (deg >= 3) n.light = { off: (n.i * 7 + n.j * 11) % 24 };
 }
 // traffic light: 9s green, 2s yellow, 1s all red, per axis
-export function lightState(n, axis) {
+export function lightState(n, axis, time = G.time) {
   if (!n || !n.light) return 'G';
-  const t = (G.time + n.light.off) % 24;
+  const t = (time + n.light.off) % 24;
   if (axis === 'EW') return t < 9 ? 'G' : t < 11 ? 'Y' : 'R';
   return t < 12 ? 'R' : t < 21 ? 'G' : t < 23 ? 'Y' : 'R';
 }
