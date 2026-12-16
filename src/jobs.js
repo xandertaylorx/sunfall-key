@@ -85,7 +85,7 @@ function dealPhones(dt) {
 }
 // what E would do right now, if it's ours
 export function jobPrompt() {
-  if (G.interior || G.playerCar || job) return null; const p = G.player;
+  if (G.interior || G.player.inCar || job) return null; const p = G.player;
   for (const f of phones) if (far(f.at, p) < 2.2) return { label: f.story ? 'E  answer the phone' : 'E  take a freelance job', act: () => { phones = phones.filter((q) => q !== f); if (f.story) start(STORY[G.prog.story], true); else start(f.make(), false); sfx('door', p.x, p.z); } };
   return null;
 }
@@ -159,7 +159,7 @@ const BEGIN = {
     s.x = st.x; s.z = st.z; const p = { x: st.x + Math.sign(b.x - st.x) * 9, z: st.z + Math.sign(b.z - st.z) * 9 }; s.x = p.x; s.z = p.z; s.phase = 'line'; s.text = 'Get a car to the start line'; void j;
   },
 };
-const inZone = (s, r, stop) => { const p = here(); return far(p, s) < r && (!stop || !G.playerCar || G.playerCar.speed < 2.5); };
+const inZone = (s, r, stop) => { const p = here(); return !G.playerCraft && far(p, s) < r && (!stop || !G.playerCar || G.playerCar.speed < 2.5); };
 const RUN = {
   steal(s) { const c = s.obj; arrow(c); G.blips.push({ x: c.x, z: c.z, c: '#ffd23f', main: true }); if (c.wreck) return 'The car was wrecked'; if (G.playerCar === c) { c.keep = true; next(); } },
   deliver(s, j) { const c = j.car; if (c.wreck || c.sinking !== undefined) return 'The car was destroyed'; if (G.playerCar !== c) { arrow(c); G.blips.push({ x: c.x, z: c.z, c: '#ffd23f', main: true }); s.say = 'Get back in the car'; return; } s.say = null; mark(s.x, s.z, 4.2); if (wanted.stars) { s.say = 'Lose the police first'; return; } if (inZone(s, 5.5, true)) { j.best = c.hp / c.maxHp; G.fn.exitCar(true); c.keep = false; setTimeout(() => G.cars.includes(c) && G.playerCar !== c && removeCar(c), 1500); next(); } },

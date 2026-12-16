@@ -32,7 +32,7 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 - Grip changes with the surface: road, pavement, pier boards, grass and sand
 - Crashes have weight: bodies pitch and roll, panels dent, glass breaks, tyres blow and an off-centre hit spins the other car round
 - Damage: cars smoke, catch fire and explode. Bins, hydrants, phone booths and other street props go flying when you hit them
-- Set a map waypoint and press **G** to autodrive there. It normally keeps to the rules. With the police after you it goes flat out, ignores lights and lanes, weaves round traffic and picks the quickest way past trouble
+- Press **G** to autodrive to a waypoint with traffic lights and turn signals. When wanted, it avoids police and spike strips and compares the time through traffic with shortcuts across lots, grass, and sand. Press **G** without a waypoint during a chase to drive until you lose the cops. **V** activates fast autodrive at any wanted level
 - Press **P**, even while rolling, to auto-park: it works out a real manoeuvre into the nearest free bay (parallel parking included) and is in within a few seconds
 
 **Trouble**
@@ -46,7 +46,8 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 **Places to go and things to buy**
 - 20 kinds of interiors: diners, stores you can rob, gun shops, bars and a club, a casino, a bank vault, a clinic, a motel, the police station and your safehouse
 - Buy guns, ammo and body armor, change your outfit, buy a car, or sell stolen cars at a chop shop
-- **The sea is the edge of the world.** Drive off the island and your car sinks. Swim out too far and a rip current drags you back, sea mist closes in and something with a fin starts circling
+- Take the speedboat from the Marina and skim around the island, or pick up the helicopter at the Sunset Beach helipad. Open the map to find them
+- Drive a car into the sea and it sinks. Swim out too far and a rip current drags you back, sea mist closes in and something with a fin starts circling
 
 **Saving**
 - Progress saves in your browser: cash, guns, armor, outfit, the cars you own, story progress, businesses and your stats. It autosaves while you're not wanted, and when you sleep at home
@@ -68,11 +69,21 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 | **1–6, mouse wheel, Tab** | Weapons (Tab opens a slow-motion weapon wheel) |
 | **R** | Reload |
 | **M** | Map: click to set a waypoint, right-click to clear it |
-| **G** | Autodrive to the waypoint (flat out when you're wanted) |
+| **G** | Autodrive to the waypoint, or find an escape route if you're wanted without a waypoint. Press again to cancel |
+| **V** | Toggle fast autodrive, with or without a waypoint |
 | **P** | Auto-park |
 | **F** | Repair and respray at an AUTO garage |
 | **T** | Skip 2 hours |
 | **Esc** | Pause, save, stats |
+
+Press **E** to board either craft. Look for **B** at the Marina and **H+** at Sunset Beach on the map.
+
+| Craft | Controls |
+|---|---|
+| Speedboat | **W / S** throttle and reverse · **A / D** steer · **Space** brake · **E** exit at low speed |
+| Helicopter | **W / S** fly forward or back · **A / D** turn · **Space** climb · **Shift** descend · **E** exit after landing |
+
+To land the helicopter, release the movement keys to hover over clear ground, then hold **Shift**. Release **Space** or **Shift** to hold altitude.
 
 ## Run it locally
 
@@ -102,12 +113,14 @@ src/audio.js      synthesised sound effects, engines, voices, radio
 src/world.js      island, roads, buildings, props, water, collision
 src/vehicles.js   car physics, damage, traffic AI
 src/autopilot.js  autodrive route planning and driving, auto-park
+src/getaway.js    traffic- and terrain-aware routes for fast driving
 src/people.js     pedestrians, combat, ragdolls, explosions
 src/barks.js      speech bubbles
 src/jobs.js       story, freelance jobs, businesses
 src/police.js     wanted level, patrols, pursuits, helicopter, roadblocks
 src/interiors.js  every building interior and what you can do in it
 src/sea.js        swimming, rip currents, the shark
+src/craft.js      player speedboat and helicopter
 src/hud.js        radar, big map, weapon wheel, HUD
 src/save.js       localStorage saves
 ```

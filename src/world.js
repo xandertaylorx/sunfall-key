@@ -70,7 +70,8 @@ W.islet = (() => { const cx = GX1 + 62, cz = GZ0 + 70, pts = []; for (let k = 0;
   for (const [x, z] of [...W.coast, ...W.islet.pts, [W.pier.x1, W.pier.z1]]) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, z); d = Math.max(d, z); }
   W.land = { minX: a, maxX: b, minZ: c, maxZ: d };
 }
-export function onPier(x, z) { const P = W.pier; return x > P.x0 && x < P.x1 && z > P.z0 && z < P.z1; }
+W.docks = [W.pier];
+export function onPier(x, z) { return W.docks.some((p) => x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1); }
 W.aabbs = []; W.hash = new Map(); W.blocks = []; W.pois = []; W.spots = []; W.lotSpots = []; W.emissive = [];
 W.wnodes = []; W.tlights = []; W.beach = null; W.landmarks = {};
 export const DIRS = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
@@ -810,7 +811,6 @@ function shoreField() {
   const cx = cv.getContext('2d'); cx.fillStyle = '#fff';
   for (const poly of [W.coast, W.islet.pts]) { cx.beginPath(); poly.forEach(([x, z], i) => (i ? cx.lineTo(x - x0, z - z0) : cx.moveTo(x - x0, z - z0))); cx.closePath(); cx.fill(); }
 
-  // marina piers count as shore too, for foam around the posts
   const img = cx.getImageData(0, 0, w, h).data, D = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) D[i] = img[i * 4] > 127 ? 0 : 1e9;
   const s2 = Math.SQRT2;
@@ -901,12 +901,20 @@ function buildCoast() {
   flat((GX0 + GX1) / 2, bz0 + 2.2, GX1 - GX0 + 20, 3.4, '#a07a52', 0.05);
   for (let x = GX0 - 8; x < GX1 + 8; x += 3.4) flat(x, bz0 + 2.2, 0.12, 3.4, '#86603e', 0.065);
   W.beach = { x0: GX0 + 6, x1: GX1 - 6, z0: bz0 + 6, z1: GZ1 + 40 };
+  const pad = W.landmarks.helipad = { x: -22, z: bz0 + 18 };
+  flat(pad.x, pad.z, 15, 15, '#4e555a', 0.03);
+  for (const side of [-1, 1]) {
+    flat(pad.x + side * 6.8, pad.z, 0.25, 13.8, '#ffe08a', 0.043);
+    flat(pad.x, pad.z + side * 6.8, 13.8, 0.25, '#ffe08a', 0.043);
+    flat(pad.x + side * 1.35, pad.z, 0.5, 4.2, '#fff4d6', 0.043);
+  }
+  flat(pad.x, pad.z, 2.7, 0.5, '#fff4d6', 0.043);
   // umbrellas and towels across the sand
   const umb = ['#ff595e', '#ffca3a', '#1982c4', '#8ac926', '#ff99c8', '#ffffff'];
   for (let x = GX0 + 8; x < GX1 - 8; x += 9 + R() * 8) {
     const cz = coastZ(x); if (cz - bz0 < 20) continue;
     const z = bz0 + 8 + R() * Math.max(2, cz - bz0 - 18), c = umb[(R() * umb.length) | 0];
-    if (!free(x, z)) continue;
+    if (!free(x, z) || (Math.abs(x - pad.x) < 11 && Math.abs(z - pad.z) < 11)) continue;
     breakable('umbrella', () => { prop(x, 0, z, 0.15, 3.2, 0.15, '#eeeeee'); prop(x, 3.2, z, 3.6, 0.25, 3.6, c); prop(x, 3.45, z, 2.2, 0.25, 2.2, c); });
     flat(x + 1.6, z + 1.2, 1.2, 2.6, umb[(R() * umb.length) | 0], 0.02, R());
     W.pois.push({ kind: 'beach', x: x + 1.6, z: z + 1.2, b: null, beach: true, users: 0 });
@@ -981,14 +989,20 @@ function buildCoast() {
   }
   // --- marina on the east side
   for (let k = 0; k < 3; k++) {
-    const z = W.zs[2] + k * 26, mx = coastX(z) - 3;
-    prop(mx + 15, -0.2, z, 30, 0.4, 3, '#a07a52');
-    for (let p = 0; p < 6; p++) prop(mx + 3 + p * 5, -1.2, z + 1.6, 0.4, 1.2, 0.4, '#6b4a2a');
+    const z = W.zs[2] + k * 26, mx = coastX(z) - 4;
+    W.docks.push({ x0: mx, x1: mx + 30, z0: z - 1.5, z1: z + 1.5 });
+    prop(mx + 15, 0.15, z, 30, 0.3, 3, '#a07a52');
+    for (let p = 1; p < 30; p++) flat(mx + p, z, 0.055, 2.9, '#8b6545', 0.458);
+    for (let p = 0; p < 6; p++) prop(mx + 3 + p * 5, -1.2, z + 1.4, 0.4, 1.8, 0.4, '#6b4a2a');
     for (const side of [-1, 1]) if (R() < 0.8) {
       const bx = mx + 11 + R() * 14, bz = z + side * 5;
-      prop(bx, -0.6, bz, 7, 1.2, 2.6, '#f1faee', Math.PI / 2 + (R() - 0.5) * 0.1);
-      prop(bx + 0.5, 0.6, bz, 2.6, 1.1, 1.8, ['#1d3557', '#e63946', '#2a9d8f'][(R() * 3) | 0], Math.PI / 2);
+      const angle = Math.PI / 2 + (R() - 0.5) * 0.1, color = ['#1d3557', '#e63946', '#2a9d8f'][(R() * 3) | 0];
+      if (k === 0 && side === 1) continue;
+      prop(bx, -0.6, bz, 7, 1.2, 2.6, '#f1faee', angle);
+      prop(bx + 0.5, 0.6, bz, 2.6, 1.1, 1.8, color, Math.PI / 2);
+      addAABB(bx - 3.5, bx + 3.5, bz - 1.35, bz + 1.35, 1.7);
     }
+    if (k === 0) W.landmarks.speedboat = { x: mx + 16, z: z + 4.1 };
   }
 }
 

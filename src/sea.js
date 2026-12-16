@@ -34,8 +34,7 @@ function makeShark() {
 export function updateSea(dt) {
   const p = G.player;
   if (!p || p.dead || G.interior) { p && (p.swim = false); hideShark(dt); return; }
-  const inCar = !!G.playerCar;
-  p.swim = !inCar && isWater(p.x, p.z) && shoreDist(p.x, p.z) >= 1;
+  p.swim = !p.inCar && isWater(p.x, p.z) && shoreDist(p.x, p.z) >= 1;
   if (!p.swim) { farT = 0; hideShark(dt); return; }
   const d = shoreDist(p.x, p.z);
   // splashes and a wake while swimming

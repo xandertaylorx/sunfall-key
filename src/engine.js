@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export { THREE };
 
 export const G = {
-  time: 0, cars: [], peds: [], player: null, playerCar: null,
+  time: 0, cars: [], peds: [], player: null, playerCar: null, playerCraft: null,
   keys: {}, pressed: {}, mouse: { sx: 0, sy: 0, down: false, clicked: false, aim: new THREE.Vector3() },
   tod: 16.4, night: 0, shake: 0, tint: new THREE.Color(1, 1, 1),
   state: 'title', stateT: 0, timeScale: 1, hitstop: 0, slowT: 0, kx: 0, kz: 0, rain: 0, bloomK: 0, hurtT: 0, station: 1, tintMats: [], arrest: 0, fn: {},
@@ -24,8 +24,7 @@ export function mulberry32(seed) {
   };
 }
 export function playerPos() {
-  const c = G.playerCar; if (c) return c;
-  return G.player || { x: 0, z: 0 };
+  return G.playerCar || G.playerCraft || G.player || { x: 0, z: 0 };
 }
 // where the outside world should treat the player as being (the door, while indoors)
 export function anchorPos() { return G.interior ? G.interior.door : playerPos(); }

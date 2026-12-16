@@ -47,6 +47,7 @@
   #bigmap{position:fixed;inset:0;display:none;z-index:20;cursor:crosshair}
   #prompt{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);font-size:18px;white-space:pre}
   #prompt:not(:empty){background:#120c1cbb;padding:6px 14px;border-radius:4px}
+  #prompt.craft-controls{width:max-content;max-width:calc(100vw - 32px);white-space:normal;text-align:center;font-size:clamp(12px,1.4vw,17px)}
   #arrestbar{position:absolute;left:50%;top:30%;transform:translateX(-50%);width:200px;height:10px;border:3px solid var(--ink);background:var(--ink);display:none}
   #arrest{height:100%;background:#3a86ff;width:0}
   #wheel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;width:360px;height:360px;image-rendering:pixelated}
@@ -159,9 +160,11 @@
       X surrender · Q radio · K quit a job<br>
       B buy a business / collect its money<br>
       SPACE handbrake · H horn<br>
+      BOAT: W/S throttle · A/D steer · SPACE brake<br>
+      HELI: W/S fly · A/D turn · SPACE climb · SHIFT descend<br>
       MOUSE aim · CLICK shoot / punch<br>
       1-6 / WHEEL / TAB weapons · R reload<br>
-      M map + waypoint · G autodrive (fast when wanted)<br>
+      M map + waypoint · G autodrive / getaway · V fast autodrive<br>
       P auto-park · F garage · T skip 2h<br>
       ESC pause
     </div>
@@ -187,8 +190,11 @@
       <dt>1-6 / TAB</dt><dd>Choose a weapon</dd>
       <dt>R</dt><dd>Reload</dd>
       <dt>SPACE</dt><dd>Handbrake</dd>
+      <dt>BOAT</dt><dd>W/S throttle and reverse · A/D steer · Space brake</dd>
+      <dt>HELICOPTER</dt><dd>W/S fly · A/D turn · Space climb · Shift descend</dd>
       <dt>M</dt><dd>Map, click it to set a waypoint</dd>
-      <dt>G</dt><dd>Autodrive there (flat out if you're wanted)</dd>
+      <dt>G</dt><dd>Autodrive to your waypoint, or get away from the cops</dd>
+      <dt>V</dt><dd>Fast autodrive, even without a wanted level</dd>
       <dt>P</dt><dd>Auto-park</dd>
       <dt>Q / H</dt><dd>Radio, horn</dd>
       <dt>X</dt><dd>Surrender to the police</dd>

@@ -1,5 +1,5 @@
 // HUD: stars, clock, health, minimap, weapon wheel, messages.
-import { G } from './engine.js';
+import { G, anchorPos } from './engine.js';
 import { W } from './world.js';
 import { wanted } from './police.js';
 import { WEAPONS } from './people.js';
@@ -76,7 +76,10 @@ function buildBg() {
   const poly = (pts, grow, col) => { c.beginPath(); pts.forEach(([x, z], i) => { const [mx2, mz2] = toM(x, z); i ? c.lineTo(mx2, mz2) : c.moveTo(mx2, mz2); }); c.closePath(); c.fillStyle = col; if (grow) { c.lineWidth = grow; c.strokeStyle = col; c.lineJoin = 'round'; c.stroke(); } c.fill(); };
   for (const pts of [W.coast, W.islet.pts]) poly(pts, 14, '#3f9ac6');
   for (const pts of [W.coast, W.islet.pts]) poly(pts, 0, '#e8d6a0');
-  { const P = W.pier, [px0, pz0] = toM(P.x0, P.z0), [px1, pz1] = toM(P.x1, P.z1); c.fillStyle = '#a07a52'; c.fillRect(px0, pz0, px1 - px0, pz1 - pz0); }
+  for (const p of W.docks) {
+    const [px0, pz0] = toM(p.x0, p.z0), [px1, pz1] = toM(p.x1, p.z1);
+    c.fillStyle = '#a07a52'; c.fillRect(px0, pz0, px1 - px0, pz1 - pz0);
+  }
   let [x0, z0] = toM(W.xs[0] - 11, W.zs[0] - 11), [x1, z1] = toM(W.xs[W.NX - 1] + 11, W.zs[W.NZ - 1] + 10);
   c.fillStyle = '#7fb06a'; c.fillRect(x0, z0, x1 - x0, z1 - z0);
   c.fillStyle = '#3b3a45';
@@ -131,19 +134,26 @@ export function drawBigMap() {
   if (G.search) { const [sx, sz] = map(G.search.x, G.search.z); bx.fillStyle = '#ff304033'; bx.strokeStyle = '#ff3040'; bx.lineWidth = 2; bx.beginPath(); bx.arc(sx, sz, G.search.r * PX * bS, 0, 7); bx.fill(); bx.stroke(); }
   for (const b of G.blips) { const [x, z] = map(b.x, b.z); blip(bx, x, z, b, 8); }
   if (G.waypoint && !G.waypoint.job) { const [wx, wz] = map(G.waypoint.x, G.waypoint.z); pin(bx, wx, wz, 9); }
-  const pl = G.interior ? G.interior.door : G.playerCar || G.player, [px, pz] = map(pl.x, pl.z), a = G.playerCar ? G.playerCar.a : G.player.yaw;
+  for (const craft of G.craft) if (craft !== G.playerCraft) craftBlip(bx, ...map(craft.x, craft.z), craft);
+  const pl = anchorPos(), [px, pz] = map(pl.x, pl.z), a = pl.a ?? G.player.yaw;
   bx.save(); bx.translate(px, pz); bx.rotate(-a + Math.PI);
   bx.fillStyle = '#fff'; bx.strokeStyle = '#120c1c'; bx.lineWidth = 2;
   bx.beginPath(); bx.moveTo(0, -10); bx.lineTo(7, 8); bx.lineTo(0, 4); bx.lineTo(-7, 8); bx.closePath(); bx.stroke(); bx.fill(); bx.restore();
   bx.fillStyle = '#fff'; bx.font = '20px monospace'; bx.textAlign = 'center';
   bx.fillText('SUNFALL KEY', innerWidth / 2, 34);
   bx.font = '14px monospace'; bx.fillStyle = '#cfc6e6';
-  bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  M close     G guns  F food  S store  $ bank  7 casino  W garage  H home  ! story  J job', innerWidth / 2, innerHeight - 18);
+  bx.fillText('B  speedboat     H+  helicopter', innerWidth / 2, 57);
+  bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  V fast autodrive  ·  M close', innerWidth / 2, innerHeight - 36);
+  bx.fillText('G guns  F food  S store  $ bank  7 casino  W garage  H home  ! story  J job', innerWidth / 2, innerHeight - 18);
+}
+function craftBlip(ctx, x, z, craft) {
+  const boat = craft.type === 'speedboat';
+  blip(ctx, x, z, { c: boat ? '#63e1df' : '#ffcf63', t: boat ? 'B' : 'H+' }, 8);
 }
 function drawMinimap() {
   if (!bg) buildBg();
   const S = mm.width, R = S / 2;
-  const pl = G.interior ? G.interior.door : G.playerCar || G.player; const [px, pz] = toM(pl.x, pl.z);
+  const pl = anchorPos(); const [px, pz] = toM(pl.x, pl.z);
   mx.save();
   mx.clearRect(0, 0, S, S);
   mx.beginPath(); mx.arc(R, R, R, 0, Math.PI * 2); mx.clip();
@@ -161,7 +171,12 @@ function drawMinimap() {
   for (const c of G.cars) if (c.isCopUnit && !c.wreck) dot(c.x, c.z, c.siren ? (Math.floor(G.time * 6) % 2 ? '#ff2030' : '#2050ff') : '#2050ff', 3);
   for (const p of G.peds) if (p.isCop && !p.dead) dot(p.x, p.z, '#2050ff', 2);
   // player arrow
-  const a = G.playerCar ? G.playerCar.a : G.player.yaw;
+  for (const craft of G.craft) {
+    if (craft === G.playerCraft) continue;
+    const [x, z] = rmap(craft.x, craft.z);
+    if (Math.hypot(x - R, z - R) < R - 10) craftBlip(mx, x, z, craft);
+  }
+  const a = pl.a ?? G.player.yaw;
   mx.translate(R, R); mx.rotate(-a + Math.PI);
   mx.fillStyle = '#fff'; mx.strokeStyle = '#120c1c'; mx.lineWidth = 2;
   mx.beginPath(); mx.moveTo(0, -7); mx.lineTo(5, 6); mx.lineTo(0, 3); mx.lineTo(-5, 6); mx.closePath(); mx.stroke(); mx.fill();
@@ -177,7 +192,7 @@ function drawCrosshair(dt) {
   const S = xh.width, C = S / 2;
   xh.style.left = G.mouse.sx - C + 'px'; xh.style.top = G.mouse.sy - C + 'px';
   xc.clearRect(0, 0, S, S);
-  if (G.state !== 'play' || mapOpen) return;
+  if (G.state !== 'play' || mapOpen || G.playerCraft) return;
   const w = WEAPONS[G.weapon], p = G.player;
   const mv = G.playerCar ? 1.6 : Math.min(1, Math.hypot(p.vx, p.vz) / 8);
   const want = 5 + (w.spread ? w.spread * 90 : 0) * (1 + mv) + (G.bloom || 0) * 110;
@@ -239,10 +254,17 @@ export function updateHUD(dt) {
   set('hp', 'width', hp + '%'); set('hp', 'background', hp > 50 ? '#4cd964' : hp > 25 ? '#ffcc00' : '#ff3b30');
   set('armor', 'width', Math.max(0, G.armor || 0) + '%'); set('armorbar', 'opacity', G.armor > 0 ? '1' : '0.35');
   const car = G.playerCar;
-  set('carhpbar', 'display', car ? 'block' : 'none');
-  if (car) set('carhp', 'width', Math.max(0, (car.hp / car.maxHp) * 100) + '%');
+  const craft = G.playerCraft;
+  const ride = car || craft;
+  set('carhpbar', 'display', ride ? 'block' : 'none');
+  if (ride) set('carhp', 'width', Math.max(0, (ride.hp / ride.maxHp) * 100) + '%');
   set('rpm', 'display', car ? 'block' : 'none'); if (car) { el.rpm.firstElementChild.style.width = Math.round(Math.min(1, engineState.rpm) * 100) + '%'; el.rpm.dataset.g = car.reversing ? 'R' : engineState.gear; el.rpm.classList.toggle('red', engineState.rpm > 0.93); }
-  set('speed', 'html', car ? `${Math.round(car.speed * 4.2)}<small> KM/H</small>` : '');
+  const speed = craft?.type === 'speedboat' ? `${Math.round(craft.speed * 2.27)}<small> KT</small>`
+    : craft ? `${Math.round(craft.speed * 4.2)}<small> KM/H · ${craft.landed ? 'LANDED' : 'ALT ' + Math.round(craft.y) + ' M'}</small>`
+      : car ? `${Math.round(car.speed * 4.2)}<small> KM/H</small>` : '';
+  set('speed', 'html', speed);
+  $('weaponcard').style.display = craft ? 'none' : '';
+  el.prompt.classList.toggle('craft-controls', !!craft);
   const w = WEAPONS[G.weapon];
   set('weapon', 'html', G.weapon ? `${w.name}<br><span class="ammo">${G.reloadT > 0 ? 'RELOAD' : G.mag[G.weapon] + '<span style="color:#fff;font-size:15px"> / ' + G.ammo[G.weapon] + '</span>'}</span>` : w.name);
   drawIcon(G.weapon);

@@ -243,6 +243,9 @@ function startLoops() {
   LP.skid = loop(BUF.skidL, sfxBus); LP.road = loop(BUF.roadL, sfxBus); LP.wind = loop(BUF.windL, sfxBus);
   LP.surf = loop(BUF.surfL, ambBus); LP.city = loop(BUF.cityL, ambBus); LP.cricket = loop(BUF.cricketL, ambBus); LP.rain = loop(BUF.rainL, ambBus);
   LP.heli = loop(BUF.heliL, sfxBus, 4000); LP.fire = loop(BUF.fireL, sfxBus);
+  LP.outboard = loop(BUF.engBig, sfxBus, 1600);
+  LP.wake = loop(BUF.surfL, sfxBus, 2500);
+  LP.rotor = loop(BUF.heliL, sfxBus, 2800);
   LP.sirens = [0, 1].map(() => {
     const o = ac.createOscillator(); o.type = 'sawtooth'; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1150; f.Q.value = 0.8;
     const g = ac.createGain(); g.gain.value = 0; const p = ac.createStereoPanner(), r = ac.createGain(); r.gain.value = 0.35;
@@ -292,13 +295,20 @@ export function updateAudio(dt, w) {
   });
   const h = on && w.heli, hd = h ? Math.hypot(h.x - me.x, h.z - me.z) : 999;
   LP.heli.set(hd < 120 ? (1 - hd / 120) ** 1.5 * 0.4 : 0, 1, 900 + 5000 * Math.exp(-hd / 30), h ? clamp((h.x - me.x) / 35, -0.7, 0.7) : 0);
+  const craft = on ? G.playerCraft : null;
+  const boat = craft?.type === 'speedboat' ? craft : null, heli = craft?.type === 'helicopter' ? craft : null;
+  const revs = boat ? Math.abs(boat.throttle) : 0, wake = boat ? clamp(boat.speed / 26, 0, 1) : 0;
+  LP.outboard.set(boat ? 0.09 + revs * 0.19 : 0, 0.65 + revs * 1.1 + wake * 0.52, 700 + revs * 1750);
+  LP.wake.set(wake * 0.34, 0.9 + wake * 0.65, 700 + wake * 1800);
+  const spin = heli?.spin || 0, load = heli ? Math.max(0, heli.vy / 8.4) : 0;
+  LP.rotor.set(spin * (0.29 + load * 0.08), 0.35 + spin * 0.66 + load * 0.06, 1000 + spin * 2300);
   let fd = 99; if (on) for (const o of G.cars) if (o.fire > 0 || o.burnT > 0) fd = Math.min(fd, Math.hypot(o.x - me.x, o.z - me.z));
   LP.fire.set(fd < 28 ? (1 - fd / 28) ** 1.4 * 0.35 : 0);
   // the island itself
   const out = on && !G.interior ? 1 : 0.15, shore = clamp(1 - w.shore / 70, 0, 1);
   LP.surf.set(out * (0.02 + shore * shore * 0.34)); LP.city.set(out * 0.16 * (1 - shore * 0.6)); LP.cricket.set(out * clamp(G.night - 0.5, 0, 0.5) * 0.06); LP.rain.set(out * (w.rain || 0) * 0.22);
   gullT -= dt; if (gullT < 0) { gullT = 5 + Math.random() * 14; if (out === 1 && G.night < 0.5 && shore > 0.15) sfx('gull', me.x + rnd() * 40, me.z + rnd() * 40); }
-  const want = c && on && G.station ? 1 : 0; radioGain += (want - radioGain) * Math.min(1, dt * 5);
+  const want = (c || craft) && G.station ? 1 : 0; radioGain += (want - radioGain) * Math.min(1, dt * 5);
   if (rBus) rBus.gain.setTargetAtTime(radioGain * 0.5, ac.currentTime, 0.05);
 }
 

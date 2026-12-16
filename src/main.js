@@ -1,5 +1,5 @@
 // Glue: input, player control, population around the player, day/night, main loop.
-import { THREE, G, renderer, scene, camera, resize, updateCamera, view, VIEW_H, render, decayShake, updateParticles, updateTracers, updateFlash, updateRings, particle, sun, hemi, placeSun, initAudio, sfx, say, hitstop, clamp, lerp, pick } from './engine.js';
+import { THREE, G, renderer, scene, camera, resize, updateCamera, view, VIEW_H, render, decayShake, updateParticles, updateTracers, updateFlash, updateRings, particle, sun, hemi, placeSun, initAudio, sfx, say, hitstop, clamp, lerp, pick, playerPos } from './engine.js';
 import { pilotOn, pilotOff, pilotDrive, pilotPath, planPark, drivePark } from './autopilot.js';
 import { updateAudio, setVolume, vol, STATIONS } from './audio.js';
 import { bark, bubble, updateBarks } from './barks.js';
@@ -13,11 +13,13 @@ import * as HUD from './hud.js';
 import { buildInterior, destroyInterior, animateInterior, shop } from './interiors.js';
 import { anchorPos } from './engine.js';
 import { updateSea } from './sea.js';
+import { spawnCraft, nearbyCraft, boardCraft, leaveCraft, updateCraft, resetCraft } from './craft.js';
 import { hasSave, readSave, writeSave, applySave, clearSave, ago } from './save.js';
 
 resize();
 addEventListener('resize', resize);
 buildWorld();
+spawnCraft();
 
 // ---------- parked cars ----------
 function parkedCar(s, type) {
@@ -178,10 +180,12 @@ G.fn.carShot = (car, dmg) => {
   else if (r < 0.2 && car.speed < 7) driverOut(car, 'flee');
 };
 G.fn.playerDied = () => { if (G.state === 'play') { failJob('You were killed'); sfx('fail'); G.surrender = false; G.state = 'dead'; G.stateT = 0; HUD.center('YOU DIED'); G.timeScale = 0.5; } };
-G.fn.busted = () => { if (G.state === 'play') { G.gaveUp = G.surrender; G.surrender = false; failJob('You were arrested'); G.state = 'busted'; G.stateT = 0; HUD.center('ARRESTED'); if (G.playerCar) exitCar(true); } };
+G.fn.busted = () => { if (G.state === 'play') { G.gaveUp = G.surrender; G.surrender = false; failJob('You were arrested'); G.state = 'busted'; G.stateT = 0; HUD.center('ARRESTED'); if (G.playerCar) exitCar(true); leaveCraft(true); } };
 
 function respawn(where) {
   if (G.playerCar) exitCar(true);
+  leaveCraft(true);
+  for (const craft of G.craft) resetCraft(craft);
   const old = G.player;
   old.isPlayer = false; // the old body stays where it fell
   if (!old.dead) old.remove(); HUD.dialog(null); G.station = G.station || 0;
@@ -209,8 +213,17 @@ addEventListener('blur', () => { G.keys = {}; G.mouse.down = false; });
 addEventListener('mousemove', (e) => { G.mouse.sx = e.clientX; G.mouse.sy = e.clientY; });
 addEventListener('mousedown', (e) => {
   if (HUD.mapOpen) {
-    if (e.button === 0) { G.waypoint = HUD.bigMapToWorld(e.clientX, e.clientY); sfx('star'); }
-    else { G.waypoint = null; stopAuto(); }
+    if (e.button === 0) {
+      G.waypoint = HUD.bigMapToWorld(e.clientX, e.clientY);
+      if (G.autodrive === 'escape') G.autodrive = 'auto';
+      sfx('star');
+    } else {
+      G.waypoint = null;
+      if (G.autodrive && G.autodrive !== 'fast') {
+        if (wanted.stars) G.autodrive = 'escape';
+        else stopAuto();
+      }
+    }
     updateGps(); HUD.drawBigMap(); return;
   }
   if (e.button === 0) { G.mouse.down = true; G.mouse.clicked = true; }
@@ -341,14 +354,14 @@ function enterCar(c) {
   G.playerCar = c; p.inCar = c; p.aiming = false;
   sfx('door');
 }
-G.fn.afterExit = (c) => { stopAuto(); if (c.park) cancelPark(c); parkMarker.visible = false; if (c.ai) c.ai.mode = 'abandoned'; };
+G.fn.afterExit = (c) => { stopAuto(c); if (c.park) cancelPark(c); parkMarker.visible = false; if (c.ai) c.ai.mode = 'abandoned'; };
 function exitCar(instant) {
   const c = G.playerCar, p = G.player; if (!c) return;
   if (!instant && c.speed > 8) return;
   let pos = sideOf(c, -1);
   if (pointInBuilding(pos.x, pos.z)) pos = sideOf(c, 1);
   p.x = pos.x; p.z = pos.z; p.vx = c.vx * 0.3; p.vz = c.vz * 0.3; p.yaw = c.a;
-  p.inCar = null; c.driver = null; G.playerCar = null; stopAuto(); if (c.park) cancelPark(c); parkMarker.visible = false;
+  p.inCar = null; c.driver = null; G.playerCar = null; stopAuto(c); if (c.park) cancelPark(c); parkMarker.visible = false;
   if (c.ai) c.ai.mode = 'abandoned';
   sfx('door');
 }
@@ -403,7 +416,7 @@ function updatePickups(dt) {
   for (let i = pickups.length - 1; i >= 0; i--) {
     const k = pickups[i]; k.t -= dt;
     k.m.rotation.y += dt * 3; k.m.position.y = 0.5 + Math.sin(G.time * 4 + i) * 0.15;
-    const take = G.state === 'play' && Math.hypot(pp.x - k.x, pp.z - k.z) < (G.playerCar ? 2.2 : 1.3);
+    const take = G.state === 'play' && !G.playerCraft && Math.hypot(pp.x - k.x, pp.z - k.z) < (G.playerCar ? 2.2 : 1.3);
     if (take) {
       if (k.kind === 'cash') earn(k.amt);
       else if (k.kind === 'gun') { shop.giveWeapon(k.amt); HUD.toast(`Picked up a ${WEAPONS[k.amt].name}!`, 1.6); }
@@ -439,19 +452,19 @@ function districtOf(b) {
 function districtAt(x, z) {
   const L = W.land;
   if (z > W.zs[W.NZ - 1] + 10 && z < L.maxZ + 20) return 'SUNSET BEACH';
-  if (x > L.maxX - 2) return 'THE MARINA';
+  if (x > W.grid.x1 && z > W.docks[1].z0 - 18 && z < W.docks[3].z1 + 18) return 'THE MARINA';
   return districtOf(W.blocks.find((b) => x > b.minX - 8 && x < b.maxX + 8 && z > b.minZ - 8 && z < b.maxZ + 8));
 }
 {
   const acc = {};
   for (const b of W.blocks) { const n = districtOf(b); (acc[n] = acc[n] || []).push(b); }
   G.districts = Object.entries(acc).map(([name, bs]) => ({ name, x: bs.reduce((s, b) => s + b.cx, 0) / bs.length, z: bs.reduce((s, b) => s + b.cz, 0) / bs.length }));
-  G.districts.push({ name: 'SUNSET BEACH', x: 0, z: W.land.maxZ - 18 }, { name: 'THE MARINA', x: W.land.maxX + 16, z: W.zs[3] });
+  G.districts.push({ name: 'SUNSET BEACH', x: 0, z: W.beach.z1 - 7 }, { name: 'THE MARINA', x: W.docks[2].x1 + 14, z: W.docks[2].z1 });
 }
 let districtT = 0, lastDistrict = null;
 function updateDistrict(dt) {
   districtT -= dt; if (districtT > 0 || G.interior) return; districtT = 0.5;
-  const pp = G.playerCar || G.player, d = districtAt(pp.x, pp.z);
+  const pp = playerPos(), d = districtAt(pp.x, pp.z);
   if (d && d !== lastDistrict) { lastDistrict = d; HUD.district(d); }
 }
 
@@ -459,26 +472,35 @@ function updateDistrict(dt) {
 G.waypoint = null; G.gps = []; G.autodrive = false;
 let gpsT = 0;
 function updateGps() {
+  const c = G.playerCar;
+  if (G.autodrive && c) {
+    const path = pilotPath(c);
+    G.gps = path ? [{ x: c.x, z: c.z }, ...path] : [];
+    return;
+  }
   if (!G.waypoint) { G.gps = []; return; }
-  const pp = G.playerCar || G.player, wp = G.waypoint;
+  const pp = playerPos(), wp = G.waypoint;
+  if (G.playerCraft) { G.gps = [pp, wp]; return; }
   if (wp.job && !G.autodrive && Math.hypot(pp.x - wp.x, pp.z - wp.z) < 14) { G.gps = []; return; }
   if (!G.autodrive && Math.hypot(pp.x - wp.x, pp.z - wp.z) < 14) { HUD.toast('Arrived', 2); G.waypoint = null; G.gps = []; return; }
-  const c = G.playerCar;
-  let pts = null;
-  if (G.autodrive && c) pts = pilotPath(c);
-  else {
-    const path = roadRoute(nearestNode(pp.x, pp.z), null, nearestNode(wp.x, wp.z));
-    if (path) pts = path.map((n) => ({ x: n.x, z: n.z }));
-  }
+  const pts = roadRoute(nearestNode(pp.x, pp.z), null, nearestNode(wp.x, wp.z));
   G.gps = pts ? [{ x: pp.x, z: pp.z }, ...pts, { x: wp.x, z: wp.z }] : [];
 }
-function startAuto() {
+function startAuto(fast = false) {
   const c = G.playerCar;
-  if (!c || !G.waypoint) { HUD.toast(G.playerCar ? 'Set a waypoint on the map (M)' : 'Get in a car first', 2); return; }
+  if (!G.waypoint && !wanted.stars && !fast) { HUD.toast('Set a waypoint on the map (M), or press V for a fast drive', 2); return; }
+  if (c.park) cancelPark(c);
   if (!c.ai) aiInit(c, 16); c.ai.mode = 'player';
-  pilotOn(c); G.autodrive = true; HUD.toast(wanted.stars ? 'GETAWAY AUTODRIVE  (steer to take over)' : 'Autodrive on  (steer to take over)', 2.5); updateGps();
+  pilotOn(c);
+  G.autodrive = fast ? 'fast' : G.waypoint ? 'auto' : 'escape';
+  HUD.toast(wanted.stars ? 'GETAWAY AUTODRIVE' : fast ? 'FAST AUTODRIVE' : 'Autodrive on', 2.4);
+  updateGps();
 }
-function stopAuto() { G.autodrive = false; pilotOff(G.playerCar); }
+function stopAuto(car = G.playerCar) {
+  if (G.autodrive) G.gps = [];
+  G.autodrive = false;
+  pilotOff(car);
+}
 // ---------- auto-park ----------
 // Finds the nearest bay that is really empty, works out a manoeuvre into it (see
 // autopilot.js) and drives it. Press P while still rolling, or from down the street.
@@ -545,21 +567,33 @@ function updatePark(c, dt) {
   return true;
 }
 const pin = { thr: 0, steer: 0, hb: false };
+function throttle() { return Number(K('KeyW') || K('ArrowUp')) - Number(K('KeyS') || K('ArrowDown')); }
+function steering() { return Number(K('KeyA') || K('ArrowLeft')) - Number(K('KeyD') || K('ArrowRight')); }
 function playerControl(dt) {
   const p = G.player;
   G.promptText = '';
-  if (G.pressed.KeyQ && G.playerCar) { G.station = ((G.station || 0) + 1) % STATIONS.length; HUD.radio(STATIONS[G.station]); sfx('empty'); }
+  if (G.pressed.KeyQ && p.inCar) { G.station = ((G.station || 0) + 1) % STATIONS.length; HUD.radio(STATIONS[G.station]); sfx('empty'); }
   G.bloom = Math.max(0, G.bloom - dt * (G.mouse.down ? 0.14 : 0.3));
   // you patch yourself up a little, but only enough to limp on
   if (p.hp < 45 && !p.dead && G.time - (G.lastHurt || 0) > 7) p.hp = Math.min(45, p.hp + dt * 4);
   if (p.rag || p.upT > 0) { G.surrender = false; G.mouse.clicked = false; return; }
+  const craft = G.playerCraft;
+  if (craft) {
+    if (G.pressed.KeyE && leaveCraft()) { updateGps(); return; }
+    if (G.pressed.KeyT) G.tod = (G.tod + 2) % 24;
+    const controls = craft.type === 'speedboat' ? 'W/S  throttle & reverse   A/D  steer   SPACE  brake   E  exit'
+      : 'W/S  fly   A/D  turn   SPACE  climb   SHIFT  descend   E  exit';
+    G.promptText = craft.noticeT > 0 ? craft.notice : controls;
+    gpsT -= dt; if (gpsT <= 0) { gpsT = 0.5; updateGps(); }
+    return;
+  }
   if (G.pressed.KeyX && !G.playerCar && wanted.stars > 0) { G.surrender = !G.surrender; if (G.surrender) { G.weapon = 0; bubble(p, 'Okay! I give up!', 'scared'); } }
   if (G.surrender) {
     if (K('KeyW') || K('KeyA') || K('KeyS') || K('KeyD') || G.mouse.clicked || !wanted.stars) { G.surrender = false; p.state = 'walk'; } else { p.state = 'handsup'; p.vx = p.vz = 0; p.aiming = false; G.promptText = 'Hands up. Move to change your mind'; return; }
   } else if (p.state === 'handsup') p.state = 'walk';
   if (G.interior) animateInterior(G.interior, G.time);
   // what E would do right now: interact inside, enter a door, or use a car
-  let door = null, ispot = null;
+  let door = null, ispot = null, ride = null, parkedCraft = null;
   if (G.interior) {
     let bd = 1.9;
     for (const sp of G.interior.spots) { const d = Math.hypot(sp.x - p.x, sp.z - p.z); if (d < bd && sp.label()) { bd = d; ispot = sp; } }
@@ -567,8 +601,9 @@ function playerControl(dt) {
   } else if (!G.playerCar) {
     let bd = 2.0;
     for (const d0 of W.doors) { const d = Math.hypot(d0.x - p.x, d0.z - p.z); if (d < bd) { bd = d; door = d0; } }
-    const nc = nearestCar(3.4);
-    if (door && nc && Math.hypot(nc.x - p.x, nc.z - p.z) - nc.T.len * 0.3 < bd) door = null;
+    ride = nearestCar(3.4);
+    parkedCraft = nearbyCraft(p);
+    if (door && ride && Math.hypot(ride.x - p.x, ride.z - p.z) - ride.T.len * 0.3 < bd) door = null;
   }
   // someone standing there with their hands up, or a phone that wants answering
   const held = !G.playerCar && G.weapon > 0 && G.peds.find((q) => q.state === 'handsup' && !q.isPlayer && !q.robbed && Math.hypot(q.x - p.x, q.z - p.z) < 2.6);
@@ -578,7 +613,9 @@ function playerControl(dt) {
   if (G.pressed.KeyE) {
     if (ispot) ispot.act();
     else if (door) { enterInterior(door); return; }
-    else if (G.playerCar) exitCar(false); else if (!G.interior) { const c = nearestCar(3.4); if (c) enterCar(c); }
+    else if (G.playerCar) exitCar(false);
+    else if (parkedCraft) { closeWheel(); boardCraft(parkedCraft); updateGps(); return; }
+    else if (ride) enterCar(ride);
   }
   if (call) G.promptText = call.label;
   else if (held) G.promptText = 'E  rob them';
@@ -596,23 +633,36 @@ function playerControl(dt) {
   gpsT -= dt; if (gpsT <= 0) { gpsT = 0.5; updateGps(); }
   if (G.playerCar) {
     const c = G.playerCar;
-    pin.thr = (K('KeyW') || K('ArrowUp') ? 1 : 0) - (K('KeyS') || K('ArrowDown') ? 1 : 0);
-    pin.steer = (K('KeyA') || K('ArrowLeft') ? 1 : 0) - (K('KeyD') || K('ArrowRight') ? 1 : 0);
+    pin.thr = throttle();
+    pin.steer = steering();
     pin.hb = K('Space');
     const manual = pin.thr || pin.steer || pin.hb;
     if (c.spotRef && Math.hypot(c.x - c.spotRef.x, c.z - c.spotRef.z) > 4) { if (c.spotRef.car === c) c.spotRef.car = null; c.spotRef = null; }
-    if (G.pressed.KeyG) { if (G.autodrive) { stopAuto(); HUD.toast('Autodrive off', 1.2); } else startAuto(); }
+    if (G.pressed.KeyG || G.pressed.KeyV) {
+      const fast = !!G.pressed.KeyV;
+      if (G.autodrive && (!fast || G.autodrive === 'fast')) { stopAuto(); HUD.toast('Autodrive off', 1.2); }
+      else startAuto(fast);
+    }
     if (c.park && manual) cancelPark(c, 'Auto-park cancelled');
     if (G.autodrive && (manual || c.wreck)) { stopAuto(); HUD.toast('Autodrive off', 1.2); }
     let input = pin, parking = false, cand = null;
     if (c.park) { parking = updatePark(c, dt); showMarker(c.park ? c.park.spot : null, c); }
     else if (G.autodrive) {
+      const destination = G.autodrive === 'escape' ? null : G.waypoint;
       if (c.fire > 0) { stopAuto(); HUD.toast('The car is on fire: get out!', 2.5); }
-      else if (!G.waypoint) stopAuto();
+      else if (!destination && !wanted.stars && G.autodrive !== 'fast') {
+        const escaped = c.pilot.fast;
+        stopAuto();
+        if (escaped) { input = pin; pin.thr = c.speed > 1.5 ? -Math.sign(c.fwdSpeed) : 0; pin.hb = c.speed < 1.5; HUD.toast('Lost the cops. Take the wheel', 2); }
+      }
       else {
-        const run = wanted.stars > 0; if (c.pilot && c.pilot.fast === false && run) HUD.toast('Police behind you: autodrive is flooring it', 2);
-        input = pilotDrive(c, G.waypoint, dt, run); if (input) pin.thr = input.thr; else parking = true; // (the engine note follows the pilot's foot)
-        if (c.pilot.arrived) { const job = G.waypoint.job; stopAuto(); if (!job) { HUD.toast('Arrived', 2); G.waypoint = null; G.gps = []; } }
+        const run = wanted.stars > 0 || G.autodrive === 'fast';
+        if (c.pilot.fast === false && run && wanted.stars) HUD.toast('Police behind you. Getaway autodrive active', 2);
+        input = pilotDrive(c, destination, dt, run, wanted.stars > 0);
+        if (input) pin.thr = input.thr;
+        else parking = true;
+        if (c.pilot.arrived && destination) { stopAuto(); if (!destination.job) { HUD.toast('Arrived', 2); G.waypoint = null; } }
+        if (G.autodrive) G.promptText = G.autodrive === 'fast' ? 'V / G  stop fast autodrive' : 'G  stop autodrive';
       }
     } else if (c.speed < 4 && garageNear(c)) {
       const val = carValue(c);
@@ -627,7 +677,10 @@ function playerControl(dt) {
       if (cand) { if (c.speed < 8) G.promptText = 'P  auto-park'; if (G.pressed.KeyP) { startPark(c, cand); parking = updatePark(c, dt); } }
     }
     if (!c.park) showMarker(cand && c.speed < 8 ? cand : null, c);
-    if (!G.promptText && G.waypoint && !G.autodrive && !c.park) G.promptText = wanted.stars ? 'G  getaway autodrive' : 'G  autodrive to waypoint';
+    if (!G.promptText && !G.autodrive && !c.park) {
+      if (wanted.stars) G.promptText = 'G  getaway autodrive';
+      else if (G.waypoint) G.promptText = 'G  autodrive   V  fast autodrive';
+    }
     if (!parking) c.step(dt, input);
     p.x = c.x; p.z = c.z; p.vx = p.vz = 0;
     attacks(dt, p);
@@ -644,9 +697,9 @@ function playerControl(dt) {
   p.aim = Math.atan2(G.mouse.aim.x - p.x, G.mouse.aim.z - p.z);
   p.gunType = G.weapon; p.aiming = G.weapon > 0 && !p.swim;
   G.aimHot = p.aiming && !!assistTarget(p, p.aim, WEAPONS[G.weapon].range);
-  if (p.swim) { if (!G.promptText) G.promptText = ''; return; }
-  const nc = nearestCar(3.4);
-  if (nc && !G.promptText && !G.interior) G.promptText = nc.driver ? 'E  steal car' : 'E  get in';
+  if (!G.promptText && parkedCraft) G.promptText = 'E  board ' + parkedCraft.name;
+  if (p.swim) return;
+  if (ride && !G.promptText) G.promptText = ride.driver ? 'E  steal car' : 'E  get in';
   attacks(dt, p);
 }
 // soft aim assist: nudge the shot onto a person close to the crosshair line
@@ -832,11 +885,12 @@ function frame(now) {
 const aw = {};
 function audioWorld() { const a = anchorPos(); aw.paused = HUD.isPaused() || HUD.mapOpen; aw.throttle = pin.thr; aw.heli = G.heliPos; aw.shore = shoreDist(a.x, a.z); aw.rain = G.rain; return aw; }
 function draw(fdt) {
-  const c = G.playerCar;
+  const c = G.playerCar || G.playerCraft;
   const fx = c ? c.x : G.player.x, fz = c ? c.z : G.player.z;
   // pull the camera back and look further ahead the faster you drive
   const sp = c ? c.speed : 0;
-  const title = G.state === 'title', wantH = VIEW_H + (title ? 9 : clamp((sp - 8) * 0.42, 0, 17));
+  const altitude = G.playerCraft?.type === 'helicopter' ? G.playerCraft.y : 0;
+  const title = G.state === 'title', wantH = VIEW_H + (title ? 9 : clamp((sp - 8) * 0.42, 0, 17) + altitude * 0.46);
   view.h += (wantH - view.h) * (1 - Math.exp(-fdt * (wantH > view.h ? 1.2 : 0.8)));
   if (G.hurtT > 0) G.hurtT -= fdt;
   if (c) look.set(clamp(c.vx * 0.42, -15, 15), 0, clamp(c.vz * 0.42, -10, 10));
@@ -845,6 +899,7 @@ function draw(fdt) {
   else {
     startT = Math.min(1, startT + fdt / 1.6); const k = 1 - Math.exp(-fdt * (1.5 + 4.5 * startT)); // a slow swoop down to the player when the game begins
     camTarget.x += (fx + look.x - camTarget.x) * k;
+    camTarget.y += (altitude * 0.7 - camTarget.y) * k;
     camTarget.z += (fz + look.z - camTarget.z) * k;
   }
   if (G.drunk > 0) { const k2 = Math.min(1, G.drunk / 4) * 1.2; camTarget.x += Math.sin(G.time * 1.3) * k2 * 0.05; camTarget.z += Math.cos(G.time * 0.9) * k2 * 0.05; }
@@ -879,6 +934,9 @@ function tick(dt) {
   }
   Car.collidePairs();
   for (const car of [...G.cars]) { car.update(dt); car.sync(); }
+  const piloting = G.state === 'play' && !!G.playerCraft;
+  const space = piloting && K('Space'), shift = piloting && (K('ShiftLeft') || K('ShiftRight'));
+  updateCraft(dt, piloting ? throttle() : 0, piloting ? steering() : 0, space, Number(space) - Number(shift));
   for (const p of [...G.peds]) p.update(dt);
   updatePolice(dt); updateGrenades(dt); updateRings(dt); if (G.state !== 'title') { updateWeather(dt); updateJobs(dt); }
   updateInterior(dt); updatePickups(dt); if (G.state !== 'title') { updateDistrict(dt); updateSea(dt); autosave(dt); }

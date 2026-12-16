@@ -9,6 +9,7 @@ import { Car, aiInit, placeOnEdge, removeCar, setPursuit, pursue, laneAt } from 
 import { Ped, WEAPONS, shoot } from './people.js';
 import { copOutfit } from './chars.js';
 import { bark, bubble } from './barks.js';
+import { hitCraft } from './craft.js';
 
 export const wanted = { points: 0, stars: 0, lostT: 0, blink: false, spawnT: 0, lx: 0, lz: 0, lvx: 0, lvz: 0, seen: false, blockT: 20, car: null, searchR: 30, suspect: 0, shotT: -99 };
 const TH = [0, 12, 60, 150, 300, 550, 900];
@@ -24,7 +25,7 @@ function addPoints(pts, at) {
   let s = 0; for (let i = 1; i < TH.length; i++) if (wanted.points >= TH[i]) s = i;
   wanted.stars = Math.max(prev, s); wanted.lostT = 0;
   const pp = at || anchorPos(); wanted.lx = pp.x; wanted.lz = pp.z; wanted.searched = false; wanted.searchR = at ? 34 : 24;
-  if (!at) wanted.car = G.playerCar ? G.playerCar.id : null;
+  if (!at) wanted.car = G.playerCar?.id ?? G.playerCraft?.type ?? null;
   if (G.interior) G.interior.raidT = Math.min(G.interior.raidT ?? 99, wanted.stars >= 3 ? 4 : 7);
   if (wanted.stars > prev) { sfx('star'); wanted.spawnT = Math.min(wanted.spawnT, 1); G.fn.toast && G.fn.toast(`${'★'.repeat(wanted.stars)}  ${WHY[wanted.stars]}`, 2.6); }
 }
@@ -34,7 +35,8 @@ function copSees(x, z, r = 42) {
   const alert = wanted.stars > 0 && wanted.lostT < 1.2;
   r *= 1 - G.night * 0.22 - G.rain * 0.12;
   // once they've lost you, a car they haven't seen you in buys you a lot
-  if (wanted.stars > 0 && !alert && G.playerCar && wanted.car !== G.playerCar.id) r *= 0.3;
+  const ride = G.playerCar?.id ?? G.playerCraft?.type;
+  if (wanted.stars > 0 && !alert && ride !== undefined && wanted.car !== ride) r *= 0.3;
   const look = (o, a, half, close) => { const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz); return d < r && (alert || d < close || Math.abs(wrapAngle(Math.atan2(dx, dz) - a)) < half) && lineOfSight(o.x, o.z, x, z); };
   for (const c of G.cars) if (c.isCopUnit && !c.wreck && c.driver === 'cop' && look(c, c.a, 1.35, 9)) return true;
   for (const p of G.peds) if (p.isCop && !p.dead && !p.rag && look(p, p.yaw, 1.15, 5)) return true;
@@ -137,6 +139,8 @@ export function roadblock() {
 // ---------- per-tick ----------
 export function updatePolice(dt) {
   const pp = anchorPos(), pc = G.playerCar, me = G.interior ? G.player : pp;
+  const ride = pc?.id ?? G.playerCraft?.type ?? null;
+  const offGround = G.playerCraft && !G.playerCraft.landed;
   const copCars = G.cars.filter((c) => c.isCopUnit && !c.wreck);
   const copPeds = G.peds.filter((p) => p.isCop && !p.dead);
   G.sirens = copCars.filter((c) => c.siren && c.driver === 'cop');
@@ -150,11 +154,11 @@ export function updatePolice(dt) {
     wanted.seen = copSees(me.x, me.z, G.interior ? 30 : 48);
     if (wanted.seen) {
       if (wanted.lostT > 3) { const q = copPeds.find((p) => Math.hypot(p.x - me.x, p.z - me.z) < 22); if (q) { bark(q, 'spotted', 1); sfx('shout', q.x, q.z); } }
-      wanted.lostT = 0; wanted.lx = pp.x; wanted.lz = pp.z; wanted.lvx = pp.vx || 0; wanted.lvz = pp.vz || 0; wanted.searched = false; wanted.car = pc ? pc.id : null; wanted.searchR = 22;
+      wanted.lostT = 0; wanted.lx = pp.x; wanted.lz = pp.z; wanted.lvx = pp.vx || 0; wanted.lvz = pp.vz || 0; wanted.searched = false; wanted.car = ride; wanted.searchR = 22;
     } else {
       // out of sight: the circle they search grows, and you're clear once you stay out of it
       wanted.searchR = Math.min(34 + wanted.stars * 11, wanted.searchR + dt * 4.5);
-      const out = Math.hypot(pp.x - wanted.lx, pp.z - wanted.lz) > wanted.searchR, swapped = pc && wanted.car !== pc.id;
+      const out = Math.hypot(pp.x - wanted.lx, pp.z - wanted.lz) > wanted.searchR, swapped = ride && wanted.car !== ride;
       wanted.lostT += dt * (out ? 1.5 : 0.55) * (swapped ? 1.5 : 1);
       wanted.lx += clamp(wanted.lvx, -9, 9) * dt * Math.exp(-wanted.lostT * 0.6); wanted.lz += clamp(wanted.lvz, -9, 9) * dt * Math.exp(-wanted.lostT * 0.6);
     }
@@ -228,7 +232,7 @@ export function updatePolice(dt) {
   updateHeli(dt, pp);
   // ---- arrest ----
   let near = false; const helpless = G.surrender || G.player.rag;
-  if (wanted.stars > 0 && (wanted.stars <= 2 || helpless)) {
+  if (!offGround && wanted.stars > 0 && (wanted.stars <= 2 || helpless)) {
     const r = pc ? 3.4 : 2.0, ok = !pc || pv < 1.5;
     if (ok) near = copPeds.some((p) => !p.rag && Math.hypot(p.x - me.x, p.z - me.z) < r);
     // they don't arrest you through the window: you get dragged out
@@ -343,8 +347,12 @@ function updateHeli(dt, pp) {
     h.fireT = 0.18; h.burst = (h.burst || 0) + 1;
     if (h.burst > 6) { h.burst = 0; h.fireT = 1.8; }
     const tx = pp.x + (Math.random() - 0.5) * 3, tz = pp.z + (Math.random() - 0.5) * 3;
-    tracer(h.x, H_Y - 1, h.z, tx, 0.8, tz); sfx('rifle', h.x, h.z, 0.7);
-    if (Math.random() < (G.playerCar ? 0.5 : 0.3)) { if (G.playerCar) G.playerCar.damage(5); else G.player.hurt(6, h.x, h.z, 'cop', 'bullet', 'torso'); }
+    tracer(h.x, H_Y - 1, h.z, tx, G.playerCraft ? G.playerCraft.y + 0.8 : 0.8, tz); sfx('rifle', h.x, h.z, 0.7);
+    if (Math.random() < (G.player.inCar ? 0.5 : 0.3)) {
+      if (G.playerCar) G.playerCar.damage(5);
+      else if (G.playerCraft) hitCraft(5);
+      else G.player.hurt(6, h.x, h.z, 'cop', 'bullet', 'torso');
+    }
     else particle(tx, 0.3, tz, 0, 1.5, 0, 0.4, 0.25, '#b8ae98', { s1: 0.6, drag: 3 });
   }
 }
@@ -367,7 +375,8 @@ function fireAt(p, dt, d, los) {
   if (friendly(p, p.aim, d)) { p.side *= -1; p.fireT = 0.4; return; }
   if (p.clip <= 0) { p.clip = p.swat ? 24 : 9; p.fireT = 1.7; p.reloadT = 1.7; sfx('reload', p.x, p.z); return; }
   const g = p.gunType === 4 ? SWAT_RIFLE : p.gunType === 2 ? SWAT_SMG : COP_GUN;
-  shoot(p, p.aim + (Math.random() - 0.5) * (0.05 + mv * 0.16), g); p.clip--;
+  const hit = shoot(p, p.aim + (Math.random() - 0.5) * (0.05 + mv * 0.16), g); p.clip--;
+  if (!hit && G.playerCraft && G.playerCraft.y < 2.5 && d < 28 && Math.random() < 0.55) hitCraft(g.dmg * 0.35);
   p.burst = (p.burst || (p.swat ? 5 : 2 + ((Math.random() * 2) | 0))) - 1;
   p.fireT = p.burst > 0 ? (p.swat ? 0.11 : 0.24) : 0.8 + Math.random() * 1.1 - wanted.stars * 0.07;
   if (p.burst <= 0) { p.burst = 0; if (Math.random() < 0.15) bark(p, 'shots'); }
@@ -410,7 +419,7 @@ export function copThink(p, dt) {
     }
     p.warnT = Math.max(0, p.warnT - dt * 0.5);
     // unarmed runner: taser from a few metres, then cuffs
-    if (!G.playerCar && d < 7.5 && d > 2 && los && !(p.tazeT > 0) && !pl.rag && !G.interior && !pl.swim) {
+    if (!pl.inCar && d < 7.5 && d > 2 && los && !(p.tazeT > 0) && !pl.rag && !G.interior && !pl.swim) {
       p.aiming = true; p.tazeW = (p.tazeW || 0) + dt; if (p.tazeW > 0.45) {
         p.tazeW = 0; p.tazeT = 7; sfx('taser', p.x, p.z); tracer(p.x, p.y + 1.5, p.z, pl.x, pl.y + 1.3, pl.z, '#9fe8ff');
         if (Math.random() < 0.72 - Math.min(0.35, Math.hypot(pl.vx, pl.vz) * 0.03)) { pl.goDown(pl.vx * 0.4, pl.vz * 0.4, 1.9); pl.bled = false; if (pl.rag) pl.rag.twitch = 1.4; for (let i = 0; i < 10; i++) particle(pl.x, pl.y + 1, pl.z, (Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6, 0.3, 0.09, '#bdf3ff'); }
