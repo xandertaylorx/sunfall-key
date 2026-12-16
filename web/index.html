@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#161714">
-  <meta name="description" content="Sunfall Key is a free top-down crime sandbox set in a sun-bleached island town. Play in your desktop browser.">
-  <title>Sunfall Key — A browser crime sandbox</title>
+  <meta name="theme-color" content="#f3f1ec">
+  <meta name="description" content="Sunfall Key is a free top-down crime sandbox by TIZZLE. Explore the island and race five rivals at North Head Raceway in your desktop browser.">
+  <title>Sunfall Key — A browser game by TIZZLE</title>
   <link rel="icon" href="assets/sun.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/barlow-condensed-800.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/crooli-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,60 +15,81 @@
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="./" aria-label="Sunfall Key home">
-        <img src="assets/sun.svg" width="27" height="27" alt="">
+        <img src="assets/sun.svg" width="23" height="23" alt="">
         <span>Sunfall Key</span>
       </a>
       <nav aria-label="Main navigation">
+        <a href="#raceway">Raceway</a>
         <a href="#island">The island</a>
         <a href="#controls">Controls</a>
       </nav>
-      <a class="header-play" href="../">Play <span aria-hidden="true">↗</span></a>
+      <a class="pill header-play" href="../">Play game <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 
   <main class="wrap" id="main">
     <section class="hero" aria-labelledby="game-title">
       <div class="hero-copy">
-        <p class="kicker"><span class="status-dot" aria-hidden="true"></span> Free browser game</p>
-        <h1 id="game-title">Sunfall <span>Key</span></h1>
-        <p class="intro">A top-down crime sandbox set in a sun-bleached island town. Answer a ringing payphone, find a set of wheels, and see where the night takes you.</p>
-        <a class="play-button" href="../">Play now <span aria-hidden="true">↗</span></a>
-        <p class="requirements">Desktop browser · Keyboard &amp; mouse</p>
+        <a class="studio-link" href="https://tizzle.org/"><img src="assets/tizzle-mark.svg" width="20" height="20" alt=""> A game by <strong>TIZZLE</strong></a>
+        <h1 id="game-title">Sunfall Key</h1>
+        <p class="intro">A free top-down crime sandbox. Take jobs from ringing payphones, drive the island after dark, or line up against five rivals at North Head Raceway.</p>
+        <div class="hero-actions">
+          <a class="pill play-button" href="../">Play in your browser <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="#raceway">How to start a race <span aria-hidden="true">↓</span></a>
+        </div>
+        <p class="requirements">Desktop browser · Keyboard and mouse</p>
       </div>
 
-      <figure class="hero-shot">
-        <img src="assets/main-strip.webp" width="1200" height="880" alt="The Main Strip at sunset, with palm trees, storefronts, and traffic.">
-        <figcaption><span>Main Strip</span><span>In-game screenshot</span></figcaption>
+      <div class="showcase">
+        <figure class="shot">
+          <img src="assets/north-head-race.webp" width="1440" height="860" fetchpriority="high" alt="Six cars race into a bend at North Head, with the lime-green Lamborghini out in front.">
+          <figcaption>North Head Raceway</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/starting-grid.webp" width="1440" height="860" alt="Six cars on the starting grid, including an orange V8 coupe, a white Tesla Model 3, and a lime-green Lamborghini Huracán.">
+          <figcaption>The starting grid</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="raceway section" id="raceway" aria-labelledby="raceway-title">
+      <div class="raceway-copy">
+        <h2 id="raceway-title">Start a race</h2>
+        <p class="section-intro">Three laps against five rivals at North Head Raceway.</p>
+        <ol class="race-steps">
+          <li><strong>Find North Head.</strong> Open the map with <kbd>M</kbd> and look for <b>R</b> on the peninsula north of Downtown.</li>
+          <li><strong>Pick a grid car.</strong> Walk up to any car on the starting grid and press <kbd>E</kbd>. The countdown starts as soon as you get in.</li>
+          <li><strong>Drive or let it race.</strong> Use <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to drive, or press <kbd>V</kbd> for race autodrive.</li>
+        </ol>
+        <a class="text-link" href="#island-map">See the raceway on the map <span aria-hidden="true">↓</span></a>
+      </div>
+      <figure class="shot circuit-shot">
+        <img src="assets/north-head-circuit.webp" width="1440" height="860" loading="lazy" alt="Overhead view of the full circuit, including the long start straight, pit garages, and a tight infield bend.">
+        <figcaption>The full circuit</figcaption>
       </figure>
     </section>
 
-    <section class="island" id="island" aria-labelledby="island-title">
+    <section class="island section" id="island" aria-labelledby="island-title">
       <div class="section-heading">
         <h2 id="island-title">The island</h2>
-        <p>Follow a ten-part story from the island’s payphones, pick up freelance jobs, or spend the day exploring some 70 blocks from the docks to the beach.</p>
+        <p>Follow a ten-part story, pick up freelance jobs, or spend the day exploring from the Marina to Sunset Beach. The streets now have everything from worn-out hatchbacks and estate wagons to a Tesla Model 3 and a Lamborghini Huracán, each with its own handling and durability.</p>
       </div>
       <div class="island-grid">
-        <figure>
-          <img src="assets/island-map.webp" width="800" height="500" loading="lazy" alt="In-game map showing the island’s street grid, districts, beach, and marina.">
-          <figcaption>
-            <h3>Make it yours</h3>
-            <p>Race through Downtown, take a courier run across town, or buy one of seven businesses and collect what it earns.</p>
-          </figcaption>
+        <figure class="shot" id="island-map">
+          <img src="assets/island-map.webp" width="667" height="762" loading="lazy" alt="In-game map with North Head Raceway marked R at the top of the island, directly north of Downtown.">
+          <figcaption>The island map · <b>R</b> marks the raceway <a href="assets/island-map.webp">Enlarge map <span aria-hidden="true">↗</span></a></figcaption>
         </figure>
-        <figure>
-          <img src="assets/after-dark.webp" width="1200" height="880" loading="lazy" alt="Cars with their headlights on outside shops after dark.">
-          <figcaption>
-            <h3>After dark</h3>
-            <p>Take the long way home under the streetlights. If the police pick up your trail, duck out of sight before the search closes in.</p>
-          </figcaption>
+        <figure class="shot">
+          <img src="assets/after-dark.webp" width="1200" height="880" loading="lazy" alt="Cars with headlights on outside shops on the Main Strip after dark.">
+          <figcaption>The Main Strip after dark</figcaption>
         </figure>
       </div>
     </section>
 
-    <section class="controls" id="controls" aria-labelledby="controls-title">
+    <section class="controls section" id="controls" aria-labelledby="controls-title">
       <div>
         <h2 id="controls-title">Controls</h2>
-        <p>Open the pause menu in-game for the full list.</p>
+        <p class="section-intro">The in-game pause menu has the full list.</p>
       </div>
       <dl class="key-list">
         <div><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Walk or drive</dd></div>
@@ -76,6 +97,8 @@
         <div><dt><kbd>E</kbd></dt><dd>Use doors, cars, and payphones</dd></div>
         <div><dt><kbd>Space</kbd></dt><dd>Handbrake</dd></div>
         <div><dt><kbd>M</kbd></dt><dd>Open the map</dd></div>
+        <div><dt><kbd>G</kbd></dt><dd>Autodrive or get away from the police</dd></div>
+        <div><dt><kbd>V</kbd></dt><dd>Fast autodrive or race autodrive</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Pause or save</dd></div>
       </dl>
     </section>
@@ -83,11 +106,8 @@
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <a class="brand" href="./">
-        <img src="assets/sun.svg" width="24" height="24" alt="">
-        <span>Sunfall Key</span>
-      </a>
-      <a class="source-link" href="https://github.com/xandertaylorx/sunfall-key">Source on GitHub <span aria-hidden="true">↗</span></a>
+      <a class="studio-link" href="https://tizzle.org/"><img src="assets/tizzle-mark.svg" width="20" height="20" alt=""> Made by <strong>TIZZLE</strong></a>
+      <a class="text-link" href="https://github.com/xandertaylorx/sunfall-key">Source on GitHub <span aria-hidden="true">↗</span></a>
     </div>
   </footer>
 </body>
