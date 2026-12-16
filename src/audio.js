@@ -142,6 +142,7 @@ function bakeAll() {
     const b = ac.createBuffer(1, total, SR); b.copyToChannel(d, 0); return b;
   };
   BUF.engSmall = engine(0.12, 420, 0.12); BUF.engBig = engine(0.4, 230, 0.16); BUF.engSport = engine(0.2, 620, 0.2);
+  BUF.engEV = seamless(0.5, (t) => Math.sin(TAU * 102 * t) * 0.66 + Math.sin(TAU * 204 * t) * 0.24 + Math.sin(TAU * 406 * t) * 0.1, 0.45);
   const sq = [svf(), svf(), svf()];
   BUF.skidL = seamless(1.6, (t) => { const n = rnd(), w = 1 + 0.03 * Math.sin(t * 31) + 0.02 * Math.sin(t * 53); return sq[0](n, 930 * w, 0.05)[1] + sq[1](n, 1390 * w, 0.06)[1] * 0.7 + sq[2](n, 2600, 0.6)[1] * 0.25; }, 0.7);
   const rf = svf(); BUF.roadL = seamless(2, () => rf(rnd(), 300, 0.9)[0], 0.8);
@@ -236,9 +237,9 @@ function loop(buf, bus, lp = 0) {
   g.connect(pan).connect(bus); s.start(0, Math.random() * buf.duration);
   return { s, g, f, pan, set(v, rate, cut, pn, k = 0.06) { const t = ac.currentTime; g.gain.setTargetAtTime(v, t, k); if (rate) s.playbackRate.setTargetAtTime(rate, t, k * 0.7); if (cut && f) f.frequency.setTargetAtTime(cut, t, k); if (pn !== undefined) pan.pan.setTargetAtTime(pn, t, k); } };
 }
-const ENG = { compact: 'engSmall', sedan: 'engSmall', van: 'engBig', pickup: 'engBig', sports: 'engSport', police: 'engBig', swat: 'engBig' };
+const ENG = { van: 'engBig', pickup: 'engBig', sports: 'engSport', police: 'engBig', swat: 'engBig', suv: 'engBig', muscle: 'engBig', ev: 'engEV', supercar: 'engSport', racegt: 'engSport', hatch: 'engSport' };
 function startLoops() {
-  LP.eng = {}; for (const k of ['engSmall', 'engBig', 'engSport']) LP.eng[k] = loop(BUF[k], sfxBus, 600);
+  LP.eng = {}; for (const k of ['engSmall', 'engBig', 'engSport', 'engEV']) LP.eng[k] = loop(BUF[k], sfxBus, 600);
   LP.traffic = Array.from({ length: 4 }, (_, i) => loop(BUF[i % 2 ? 'engBig' : 'engSmall'], sfxBus, 500));
   LP.skid = loop(BUF.skidL, sfxBus); LP.road = loop(BUF.roadL, sfxBus); LP.wind = loop(BUF.windL, sfxBus);
   LP.surf = loop(BUF.surfL, ambBus); LP.city = loop(BUF.cityL, ambBus); LP.cricket = loop(BUF.cricketL, ambBus); LP.rain = loop(BUF.rainL, ambBus);
@@ -263,8 +264,9 @@ export function updateAudio(dt, w) {
   // your engine: real gears, so the note climbs, drops and climbs again
   if (c && !c.wreck) {
     const top = c.T.max, v = Math.abs(c.fwdSpeed), n = 5;
-    const bounds = [0, 0.16, 0.33, 0.53, 0.76, 1.05].map((k) => k * top);
-    if (eng.gear < n && v > bounds[eng.gear] * 0.98) { eng.gear++; eng.shift = 0.16; } else if (eng.gear > 1 && v < bounds[eng.gear - 1] * 0.82) { eng.gear--; eng.shift = 0.08; }
+    const bounds = (c.T.electric ? [0, 1.05] : [0, 0.16, 0.33, 0.53, 0.76, 1.05]).map((k) => k * top);
+    if (c.T.electric) { eng.gear = 1; eng.shift = 0; }
+    else if (eng.gear < n && v > bounds[eng.gear] * 0.98) { eng.gear++; eng.shift = 0.16; } else if (eng.gear > 1 && v < bounds[eng.gear - 1] * 0.82) { eng.gear--; eng.shift = 0.08; }
     const lo = bounds[eng.gear - 1] * 0.55, hi = bounds[eng.gear];
     const thr = w.throttle || 0, spin = c.wheelspin || 0;
     let want = 0.2 + 0.8 * clamp((v - lo) / (hi - lo), 0, 1); if (v < 2) want = thr ? 0.5 : 0.17;
@@ -272,7 +274,9 @@ export function updateAudio(dt, w) {
     if (eng.shift > 0) { eng.shift -= dt; want *= 0.8; }
     eng.rpm += (want - eng.rpm) * Math.min(1, dt * 9); eng.load += ((eng.shift > 0 ? 0.1 : Math.abs(thr)) - eng.load) * Math.min(1, dt * 10);
     const kind = ENG[c.type] || 'engSmall', sick = c.hp < c.maxHp * 0.35 ? 1 + Math.sin(G.time * 47) * 0.04 : 1;
-    for (const k in LP.eng) LP.eng[k].set(k === kind ? 0.17 + eng.load * 0.2 + eng.rpm * 0.06 : 0, (0.55 + eng.rpm * (kind === 'engSport' ? 2.7 : 2.0)) * sick, 260 + eng.rpm * 1500 + eng.load * 2300);
+    const level = c.T.electric ? 0.025 + eng.load * 0.11 + v / top * 0.1 : 0.17 + eng.load * 0.2 + eng.rpm * 0.06;
+    const speed = c.T.electric ? 0.45 + v / top * 3.4 : (0.55 + eng.rpm * (kind === 'engSport' ? 2.7 : 2.0)) * sick;
+    for (const k in LP.eng) LP.eng[k].set(k === kind ? level : 0, speed, 260 + eng.rpm * 1500 + eng.load * 2300);
     const grind = c.surf === 'sand' || c.surf === 'grass';
     LP.skid.set(grind ? 0 : clamp(((c.slip || 0) - 2.2) / 9, 0, 1) * 0.34 + spin * 0.12, 0.82 + clamp(v / 55, 0, 0.4));
     LP.road.set(clamp(v / 45, 0, 1) * (grind ? 0.5 : 0.24), 0.7 + v / 50); LP.wind.set(clamp((v - 14) / 40, 0, 1) * 0.16, 0.8 + v / 80);

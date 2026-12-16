@@ -13,6 +13,14 @@ export const TYPES = {
   pickup: { len: 5.1, w: 2.2, bh: 0.85, cab: { w: 2.0, h: 0.7, l: 1.7, z: 0.5 }, bed: true, accel: 16, max: 31, brake: 24, lock: 0.52, turnIn: 3.5, gripF: 12.5, gripR: 14.0, hb: 0.28, power: 0.2, mass: 1.4, hp: 140, colors: ['#7f5539', '#bc4749', '#f2e8cf', '#386641', '#1d3557'], weight: 2 },
   van: { len: 5.0, w: 2.2, bh: 1.7, van: true, accel: 13, max: 26, brake: 22, lock: 0.5, turnIn: 3.2, gripF: 11.0, gripR: 12.3, hb: 0.35, power: 0.05, mass: 1.5, hp: 150, colors: ['#ffffff', '#e5e5e5', '#fca311', '#2a9d8f'], weight: 2 },
   sports: { len: 4.5, w: 2.1, bh: 0.5, cab: { w: 1.7, h: 0.45, l: 1.8, z: -0.4 }, accel: 32, max: 54, brake: 34, lock: 0.56, turnIn: 5.5, gripF: 18.0, gripR: 20.2, hb: 0.25, power: 0.18, mass: 0.9, hp: 100, colors: ['#d00000', '#ffba08', '#3f37c9', '#111111', '#80ffdb'], weight: 0.6 },
+  beater: { name: 'Rustbucket', len: 4.1, w: 1.86, bh: 0.69, cab: { w: 1.68, h: 0.63, l: 2.18, z: -0.24 }, accel: 11.5, max: 23, brake: 22, lock: 0.61, turnIn: 3.6, gripF: 11.5, gripR: 11.9, hb: 0.24, power: 0.09, mass: 0.82, hp: 62, styling: 'rust', value: 100, colors: ['#a98b72', '#899360', '#82635f', '#b4a286'], weight: 1.5 },
+  wagon: { name: 'Estate wagon', len: 4.85, w: 2.07, bh: 0.7, cab: { w: 1.83, h: 0.65, l: 3.05, z: -0.48 }, accel: 16.5, max: 31, brake: 27, lock: 0.55, turnIn: 3.7, gripF: 13.8, gripR: 15.8, hb: 0.37, power: 0.09, mass: 1.19, hp: 130, styling: 'rails', value: 390, colors: ['#627478', '#6b443f', '#dad2bf', '#293946'], weight: 2 },
+  suv: { name: 'Trail SUV', len: 4.95, w: 2.24, bh: 0.91, cab: { w: 1.98, h: 0.78, l: 2.95, z: -0.42 }, accel: 17.5, max: 33, brake: 26, lock: 0.54, turnIn: 3.35, gripF: 14.8, gripR: 16.7, hb: 0.42, power: 0.1, mass: 1.56, hp: 190, styling: 'rails', value: 570, colors: ['#48624f', '#2a333e', '#c7aa76', '#bbb8b2'], weight: 1.55 },
+  muscle: { name: 'V8 coupe', len: 5.05, w: 2.18, bh: 0.72, cab: { w: 1.81, h: 0.46, l: 1.82, z: -0.58 }, accel: 26, max: 49, brake: 28, lock: 0.56, turnIn: 4.15, gripF: 15, gripR: 16, hb: 0.24, power: 0.36, mass: 1.27, hp: 147, styling: 'stripe', value: 740, colors: ['#da6b2e', '#343a3d', '#647b4a', '#79233a'], weight: 0.85 },
+  hatch: { name: 'Rally hatch', len: 4.04, w: 1.98, bh: 0.68, cab: { w: 1.75, h: 0.57, l: 2.36, z: -0.32 }, accel: 24, max: 43, brake: 32, lock: 0.63, turnIn: 5.7, gripF: 16.9, gripR: 18.5, hb: 0.34, power: 0.08, mass: 0.87, hp: 103, styling: 'wing', value: 660, colors: ['#66a0e7', '#e9d771', '#fcf2df', '#df4751'], weight: 1.3 },
+  ev: { name: 'Tesla Model 3', len: 4.7, w: 2.04, bh: 0.61, cab: { w: 1.8, h: 0.47, l: 2.48, z: -0.23 }, accel: 29, max: 49, brake: 31, lock: 0.55, turnIn: 4.5, gripF: 16.5, gripR: 18.3, hb: 0.42, power: 0.04, mass: 1.38, hp: 137, styling: 'glass', electric: true, value: 1050, colors: ['#f2f2ee', '#97a5b5', '#25333e', '#a82438'], weight: 0.7 },
+  supercar: { name: 'Lamborghini Huracán', len: 4.6, w: 2.16, bh: 0.46, cab: { w: 1.73, h: 0.37, l: 1.57, z: -0.33 }, accel: 42, max: 76, brake: 43, lock: 0.6, turnIn: 6, gripF: 22.1, gripR: 24.7, hb: 0.28, power: 0.17, mass: 0.99, hp: 118, styling: 'wedge', value: 2400, colors: ['#b6eb36', '#f5ad21', '#f7f0e9', '#813dce'], weight: 0.19 },
+  racegt: { name: 'Circuit GT', len: 4.71, w: 2.12, bh: 0.49, cab: { w: 1.73, h: 0.43, l: 1.82, z: -0.16 }, accel: 35, max: 64, brake: 42, lock: 0.59, turnIn: 6.1, gripF: 22.8, gripR: 24.3, hb: 0.29, power: 0.14, mass: 1.02, hp: 132, styling: 'wing', value: 1650, colors: ['#ef5451', '#f8cf59', '#2999b6', '#f1f1e8'], weight: 0.18 },
   police: { len: 4.7, w: 2.1, bh: 0.7, cab: { w: 1.85, h: 0.6, l: 2.3, z: -0.2 }, accel: 26, max: 46, brake: 32, lock: 0.56, turnIn: 5, gripF: 17.0, gripR: 19.0, hb: 0.3, power: 0.15, mass: 1.3, hp: 170, colors: ['#f4f4f4'], weight: 0, police: true },
   swat: { len: 5.4, w: 2.4, bh: 1.9, van: true, accel: 18, max: 36, brake: 26, lock: 0.5, turnIn: 3.5, gripF: 14.0, gripR: 15.7, hb: 0.3, power: 0.05, mass: 2.2, hp: 320, colors: ['#22262e'], weight: 0, police: true },
 };
@@ -36,14 +44,42 @@ function carGeos(type) {
   if (geoCache[type]) return geoCache[type];
   const T = TYPES[type], y0 = 0.35, paint = [], trim = [];
   const glass = '#26324d';
-  paint.push(cbox(T.w, T.bh, T.len, 0, y0 + T.bh / 2, 0, '#ffffff'));
+  const shell = cbox(T.w, T.bh, T.len, 0, y0 + T.bh / 2, 0, '#ffffff');
+  if (T.styling === 'wedge') {
+    const p = shell.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0 && p.getY(i) > y0 + 0.1) {
+      p.setXY(i, p.getX(i) * 0.87, p.getY(i) - 0.19);
+    }
+    shell.computeVertexNormals();
+  }
+  paint.push(shell);
   if (T.van) {
     trim.push(cbox(T.w - 0.2, 0.6, 0.06, 0, y0 + T.bh - 0.45, T.len / 2 + 0.01, glass));
     trim.push(cbox(T.w + 0.02, 0.45, 1.4, 0, y0 + T.bh - 0.45, 1.3, glass));
   } else {
     const c = T.cab;
     trim.push(cbox(c.w, c.h, c.l, 0, y0 + T.bh + c.h / 2, c.z, glass));
-    paint.push(cbox(c.w - 0.04, 0.12, c.l - 0.4, 0, y0 + T.bh + c.h + 0.06, c.z, '#ffffff'));
+    const roof = cbox(c.w - 0.04, 0.12, c.l - 0.4, 0, y0 + T.bh + c.h + 0.06, c.z, T.electric ? '#202b3b' : '#ffffff');
+    (T.electric ? trim : paint).push(roof);
+  }
+  const deck = y0 + T.bh;
+  if (T.styling === 'rust') {
+    trim.push(cbox(T.w * 0.91, 0.025, 0.98, 0, deck + 0.025, 1.39, '#614e45'));
+    trim.push(cbox(0.018, 0.24, 1.45, -T.w / 2 - 0.012, y0 + 0.26, -0.33, '#8870a0'));
+  } else if (T.styling === 'rails') {
+    for (const x of [-0.72, 0.72]) trim.push(cbox(0.08, 0.12, 1.94, x, deck + T.cab.h + 0.15, T.cab.z, '#313437'));
+  } else if (T.styling === 'stripe') {
+    for (const x of [-0.16, 0.16]) trim.push(cbox(0.18, 0.02, 1.48, x, deck + 0.02, 1.54, '#eee5d2'));
+    trim.push(cbox(0.6, 0.16, 0.68, 0, deck + 0.08, 1.15, '#292b30'));
+  } else if (T.styling === 'wing' || T.styling === 'wedge') {
+    const wingZ = -T.len / 2 + 0.32, lift = type === 'racegt' ? 0.39 : 0.2;
+    for (const x of [-0.58, 0.58]) trim.push(cbox(0.12, lift, 0.18, x, deck + lift / 2, wingZ, '#242631'));
+    trim.push(cbox(T.w * 0.92, 0.09, 0.39, 0, deck + lift, wingZ, '#242631'));
+    if (type === 'racegt') {
+      trim.push(cbox(0.34, 0.025, 1.08, 0.12, deck + 0.025, 1.48, '#f8ecd5'));
+      trim.push(cbox(0.34, 0.023, 1.14, 0.12, deck + T.cab.h + 0.13, T.cab.z, '#f8ecd5'));
+    }
+    if (T.styling === 'wedge') for (const x of [-0.86, 0.86]) trim.push(cbox(0.27, 0.04, 0.69, x, deck + 0.02, -0.77, '#222b34'));
   }
   if (T.bed) trim.push(cbox(T.w - 0.3, 0.04, 1.9, 0, y0 + T.bh + 0.01, -T.len / 2 + 1.15, '#3a3a3a'));
   if (T.police) trim.push(cbox(T.w + 0.02, 0.32, T.len * 0.55, 0, y0 + 0.28, 0, '#16161c'));
@@ -504,7 +540,8 @@ function collideCars(A, B) {
   const av = Math.abs(A.vx * nx + A.vz * nz), bv = Math.abs(B.vx * nx + B.vz * nz);
   const fresh = !pl || G.time - (other.plHit || -9) > 0.5;
   A.impact(f * (av > bv ? 0.72 : 0.9), cx, cz, -nx, -nz); B.impact(f * (bv > av ? 0.72 : 0.9), cx, cz, nx, nz);
-  if (pl && f > 4 && fresh) {
+  const raceContact = other.driver === 'circuit' && Number.isInteger(pl?.gridSlot) && G.trackRace?.phase === 'race';
+  if (pl && f > 4 && fresh && !raceContact) {
     other.plHit = G.time; other.lastHitBy = 'player';
     if (f > 7 && G.fn.crime) G.fn.crime(other.T.police ? 25 : other.driver ? 4 : 0, other.x, other.z);
     if (G.fn.fenderBender) G.fn.fenderBender(other, f);
@@ -537,6 +574,7 @@ export function updateDebris(dt) {
 // tyre grip, acceleration and top speed on each kind of ground
 export const SURF = {
   road: { grip: 1, accel: 1, top: 1, drag: 0, settle: 1, wheelspin: 1 },
+  track: { grip: 1.12, accel: 1.03, top: 1, drag: 0, settle: 1.12, wheelspin: 0.8 },
   pave: { grip: 0.95, accel: 1, top: 1, drag: 0.3, settle: 1, wheelspin: 1 },
   wood: { grip: 0.85, accel: 0.95, top: 0.85, drag: 0.6, settle: 0.9, wheelspin: 1.1 },
   grass: { grip: 0.62, accel: 0.75, top: 0.72, drag: 2.2, settle: 0.55, wheelspin: 1.5 },

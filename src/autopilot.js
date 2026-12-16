@@ -91,8 +91,16 @@ function buildLine(car, r, fast) {
   return { pts, marks, terrain };
 }
 // index of the closest point on the line, searching near where we were
-function locate(pts, x, z, i, back = 3, fwd = 14) {
-  let b = i, bd = 1e9; for (let k = Math.max(0, i - back); k <= Math.min(pts.length - 1, i + fwd); k++) { const d = (pts[k].x - x) ** 2 + (pts[k].z - z) ** 2; if (d < bd) { bd = d; b = k; } } return b;
+function wrapped(i, n) { return ((i % n) + n) % n; }
+function pathPoint(line, i) { return line.pts[line.loop ? wrapped(i, line.pts.length) : Math.min(line.pts.length - 1, i)]; }
+function locate(pts, x, z, i, back = 3, fwd = 14, loop = false) {
+  let b = i, bd = 1e9;
+  const start = loop ? i - back : Math.max(0, i - back), end = loop ? i + fwd : Math.min(pts.length - 1, i + fwd);
+  for (let k = start; k <= end; k++) {
+    const p = pts[loop ? wrapped(k, pts.length) : k], d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < bd) { bd = d; b = k; }
+  }
+  return b;
 }
 
 // ---------- looking ahead ----------
@@ -201,13 +209,13 @@ function fastClear(car, obs, time, margin, step = 0) {
 
 function fastInput(car, line, i, offset, speed, input) {
   const v = car.fwdSpeed, ld = 3.2 + Math.max(0, v) * 0.29;
-  const q = line.pts[Math.min(line.pts.length - 1, i + Math.round(ld / STEP))];
+  const q = pathPoint(line, i + Math.round(ld / (line.step || STEP)));
   const dx = q.x - q.dz * offset - car.x, dz = q.z + q.dx * offset - car.z;
   const angle = wrapAngle(Math.atan2(dx, dz) - car.a);
   const curvature = 2 * Math.sin(angle) / Math.max(3, Math.hypot(dx, dz));
   const terrain = line.terrain[surfaceAt(car.x, car.z)];
   const corner = Math.sqrt((car.T.gripF + car.T.gripR) * terrain.grip * 0.68 / Math.max(0.015, Math.abs(curvature)));
-  let target = Math.min(line.pts[i].v, terrain.cruise, corner) * speed;
+  let target = Math.min(pathPoint(line, i).v, terrain.cruise, corner) * speed;
   if (Math.abs(angle) > 1.35) target = Math.min(target, 8.5 * Math.sqrt(terrain.grip));
   const diff = target - v;
   input.steer = Math.abs(angle) > 1.45 ? Math.sign(angle) : clamp(Math.atan(car.T.len * 0.62 * curvature) / car.maxSteer(), -1, 1);
@@ -226,19 +234,19 @@ function fastRollout(p, start, offset, speed, obs, from, to) {
   Object.assign(probe, { x, z, a, vx, vz, av, steerA });
   let i = start.i, cost = start.cost + Math.abs(offset - start.offset) * 0.12;
   for (let step = from + 1; step <= to; step++) {
-    fastInput(probe, p.line, i, offset, speed, trial);
+    fastInput(probe, p.line, i, offset, speed * (p.pace ?? 1), trial);
     for (let j = 0; j < 3; j++) {
       probe.surf = surfaceAt(probe.x, probe.z);
       probe.stepOnce(FAST_DT / 3, trial);
     }
     const risk = fastClear(probe, obs, step * FAST_DT, 0.12 + probe.speed * 0.004, step);
     if (!Number.isFinite(risk)) return null;
-    i = locate(p.line.pts, probe.x, probe.z, i, 2, 5);
-    cost += risk + Math.abs(probe.slip) * 0.018 + Math.abs(offset) * 0.012;
+    i = locate(p.line.pts, probe.x, probe.z, i, 2, 5, p.line.loop);
+    cost += risk + Math.abs(probe.slip) * 0.018 + Math.abs(offset) * (p.line.loop ? 0.045 : 0.012);
   }
-  const point = p.line.pts[i];
+  const point = pathPoint(p.line, i), step = p.line.step || STEP;
   const forward = (probe.x - point.x) * point.dx + (probe.z - point.z) * point.dz;
-  const progress = (i - p.i) * STEP + clamp(forward, -STEP, STEP);
+  const progress = (i - p.i) * step + clamp(forward, -step, step);
   return {
     x: probe.x, z: probe.z, a: probe.a, vx: probe.vx, vz: probe.vz, av: probe.av, steerA: probe.steerA,
     i, cost, offset, score: cost - progress - Math.max(0, probe.fwdSpeed) * 0.36,
@@ -272,13 +280,13 @@ function guardFast(car, input, dt) {
 
 function driveFast(car, p, dt) {
   if (p.planT <= 0) {
-    p.planT = 0.12;
+    p.planT = p.planInterval ?? 0.12;
     const obs = obstacles(car, 27 + car.speed * 2.7, true);
     const plan = planFast(car, p, obs);
     p.l = plan?.offset ?? 0;
     p.sf = plan?.speed ?? 0;
   }
-  if (p.sf > 0) fastInput(car, p.line, p.i, p.l, p.sf, out);
+  if (p.sf > 0) fastInput(car, p.line, p.i, p.l, p.sf * (p.pace ?? 1), out);
   else stopFast(car);
   return guardFast(car, out, dt);
 }
@@ -287,7 +295,7 @@ function planFast(car, p, obs) {
   resetProbe(car);
   const { x, z, a, vx, vz, av, steerA } = car;
   const seed = { x, z, a, vx, vz, av, steerA, i: p.i, cost: 0, offset: p.l };
-  const linePoint = p.line.pts[p.i];
+  const linePoint = pathPoint(p.line, p.i);
   const lane = clamp((z - linePoint.z) * linePoint.dx - (x - linePoint.x) * linePoint.dz, -9.2, 9.2);
   const straight = fastRollout(p, seed, p.l, 1, obs, 0, FAST_STEPS);
   // A clear line at full throttle needs no search. Recenter only if it is just as quick.
@@ -297,12 +305,13 @@ function planFast(car, p, obs) {
 
   // Search time slices, so the car can accelerate through one opening and pick a
   // different lane for the next instead of requiring one clear lane the whole way.
-  const offsets = [...new Set([p.l, Math.round(lane * 2) / 2, ...FAST_L])];
+  const laneOptions = p.line.loop ? [0, -2.6, 2.6, -4.5, 4.5, -6, 6] : FAST_L;
+  const offsets = [...new Set([p.l, Math.round(lane * 2) / 2, ...laneOptions])];
   let pool = [seed], from = 0;
   for (const to of [7, 15, FAST_STEPS]) {
     const options = new Map();
     for (const start of pool) {
-      const lanes = from ? [...new Set([start.offset, 0, -2.6, 2.6, -5.6, 5.6, -9.2, 9.2])] : offsets;
+      const lanes = from ? [...new Set([start.offset, ...(p.line.loop ? laneOptions : [0, -2.6, 2.6, -5.6, 5.6, -9.2, 9.2])])] : offsets;
       for (const offset of lanes) for (const speed of PACES) {
         const next = fastRollout(p, start, offset, speed, obs, from, to);
         if (!next) continue;
@@ -315,6 +324,27 @@ function planFast(car, p, obs) {
     from = to;
   }
   return direct && direct.score < pool[0].score ? direct.first : pool[0].first;
+}
+
+export function driveCircuit(car, p, dt) {
+  car.signal = 0;
+  p.planT -= dt;
+  p.i = locate(p.line.pts, car.x, car.z, p.i, 5, 18, true);
+  p.stuck = car.speed < 1.3 ? (p.stuck || 0) + dt : 0;
+  if (p.stuck > 1.6 && !p.reverse) {
+    const back = backOut(car, obstacles(car, 15));
+    if (back.n > 3) { p.reverse = 0.7; p.reverseSteer = back.s; }
+    p.stuck = 0;
+  }
+  if (p.reverse > 0) {
+    p.reverse -= dt;
+    out.thr = car.fwdSpeed > -4 ? -0.6 : 0;
+    out.steer = p.reverseSteer;
+    out.hb = false;
+    p.planT = 0;
+    return guardFast(car, out, dt);
+  }
+  return driveFast(car, p, dt);
 }
 
 // ---------- driving ----------

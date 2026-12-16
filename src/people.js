@@ -233,7 +233,8 @@ export class Ped {
     const dx = this.x - pl.x, dz = this.z - pl.z, d = Math.hypot(dx, dz);
     // a car bearing down on them
     if (!this.interiorNpc) for (const c of G.fastCars || []) {
-      const rx = this.x - c.x, rz = this.z - c.z, sp = c.speed, f = (rx * c.vx + rz * c.vz) / sp; if (f < 1 || f > sp * 0.85 + 2) continue;
+      const sp = c.speed; if (sp < 1) continue; // the car may have stopped since the fast-car list was built
+      const rx = this.x - c.x, rz = this.z - c.z, f = (rx * c.vx + rz * c.vz) / sp; if (f < 1 || f > sp * 0.85 + 2) continue;
       const lat = (rx * c.vz - rz * c.vx) / sp; if (Math.abs(lat) > c.T.w / 2 + 0.9) continue;
       if (c.id === this.dodged) continue; this.dodged = c.id; if (Math.random() > 0.55 + this.nerve * 0.35) continue;
       const s = lat >= 0 ? 1 : -1; this.dive((c.vz / sp) * s, (-c.vx / sp) * s); return true;

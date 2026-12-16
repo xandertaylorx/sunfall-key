@@ -6,6 +6,7 @@ import { THREE, scene, G, toon, sfx } from './engine.js';
 import { addAABB, removeAABB } from './world.js';
 import { Ped } from './people.js';
 import { makeOutfit, copOutfit } from './chars.js';
+import { TYPES } from './vehicles.js';
 import * as S from './sprites.js';
 
 export const OX = 3000, OZ = 3000;
@@ -253,6 +254,15 @@ function serviceRoom(name) {
     counter(room, 3, 2.6, 4, 0.8, '#3d405b');
     const LOT = [['compact', 'Compact', 900], ['pickup', 'Pickup', 1400], ['sedan', 'Sedan', 1600], ['sports', 'Sports car', 4200]];
     LOT.forEach(([type, nm, price], i) => spot(room, -5 + i * 3, 3.9, () => `E  buy ${nm}  $${price}`, () => { if (shop.buyCar(type, price)) { shop.toast(`${nm} delivered outside. It's yours now`, 2.4); sfx('buy'); } }));
+    const models = [['beater', 500], ['wagon', 1800], ['hatch', 3100], ['muscle', 4700], ['ev', 6800], ['supercar', 17500]];
+    models.forEach(([type, price], i) => {
+      const { name: label } = TYPES[type];
+      const x = i < 3 ? -6.15 : 5.05, z = -3.25 + (i % 3) * 2.0;
+      flat(room, x, z, 0.68, 0.68, '#dbbe76', 0.025);
+      spot(room, x, z, () => `E  buy ${label}  $${price}`, () => {
+        if (shop.buyCar(type, price)) { shop.toast(`${label} delivered outside. It's yours now`, 2.4); sfx('buy'); }
+      });
+    });
   }
   else { for (let k = 0; k < 3; k++) { chair(room, -4 + k * 4, -2.5, '#2b2b33'); box(room, -4 + k * 4, -4.4, 1.4, 0.6, 1.0, '#e9e3d0'); box(room, -4 + k * 4, -4.75, 1.2, 0.1, 1.0, '#9fd8ef', 1.2, false); if (R() < 0.7) npc(room, -4 + k * 4, -2.5, Math.PI, { pose: 'sit' }); } counter(room, 4.5, 2.5, 3, 1.0, '#6c757d'); npc(room, 4.5, 1.6, 0); for (let k = 0; k < 3; k++) chair(room, -5 + k * 1.1, 3.5, '#a8dadc', Math.PI); }
   plant(room, 6.6, 4.4);

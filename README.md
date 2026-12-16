@@ -28,6 +28,8 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 - A full day/night cycle with sunsets, lit windows, street lamps and headlights that actually light the road
 
 **Driving**
+- Traffic includes rustbuckets, estate wagons, SUVs, V8 coupes, rally hatches, a Tesla Model 3, and a Lamborghini Huracán. Each model has its own acceleration, grip, braking, and durability
+- Look for **R** north of town to find North Head Raceway. Get in any car on the grid to start a three-lap race against five rivals. Drive it yourself or press **V** for race autodrive. The HUD shows your position, race time, and best lap
 - Tyre-slip physics: drift with the handbrake, power oversteer in fast cars, and a light stability assist so you slide instead of spinning out
 - Grip changes with the surface: road, pavement, pier boards, grass and sand
 - Crashes have weight: bodies pitch and roll, panels dent, glass breaks, tyres blow and an off-centre hit spins the other car round
@@ -70,7 +72,7 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 | **R** | Reload |
 | **M** | Map: click to set a waypoint, right-click to clear it |
 | **G** | Autodrive to the waypoint, or find an escape route if you're wanted without a waypoint. Press again to cancel |
-| **V** | Toggle fast autodrive, with or without a waypoint |
+| **V** | Toggle fast autodrive, or let the car race the circuit at North Head Raceway |
 | **P** | Auto-park |
 | **F** | Repair and respray at an AUTO garage |
 | **T** | Skip 2 hours |
@@ -114,6 +116,8 @@ src/world.js      island, roads, buildings, props, water, collision
 src/vehicles.js   car physics, damage, traffic AI
 src/autopilot.js  autodrive route planning and driving, auto-park
 src/getaway.js    traffic- and terrain-aware routes for fast driving
+src/circuit-map.js North Head Raceway geometry, markings and surface
+src/circuit-race.js grid, opponents, lap timing and race controls
 src/people.js     pedestrians, combat, ragdolls, explosions
 src/barks.js      speech bubbles
 src/jobs.js       story, freelance jobs, businesses

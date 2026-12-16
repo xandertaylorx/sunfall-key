@@ -2,6 +2,7 @@
 // network for pedestrians, points of interest, parking, and collision lookup.
 import { THREE, scene, toon, BOX, mulberry32, clamp, G, sfx, particle } from './engine.js';
 import * as S from './sprites.js';
+import { buildCircuit, circuitSurface } from './circuit-map.js';
 
 export const W = { RW: 14, LANE: 2.6, PARK: 5.6, SW: 3 };
 const H = W.RW / 2;
@@ -17,6 +18,7 @@ const GX0 = W.xs[0] - H, GX1 = W.xs[W.NX - 1] + H, GZ0 = W.zs[0] - H, GZ1 = W.zs
 W.grid = { x0: GX0, x1: GX1, z0: GZ0, z1: GZ1 };
 const ARC = 40, SIDE = [16, 18, 46, 18]; // N, E, S, W base margins
 const LN = GX1 - GX0, LE = GZ1 - GZ0;
+const CIRCUIT_X = W.xs[6];
 const U_S0 = LN + ARC + LE + ARC; // where the south side starts (from the east end)
 const FEAT = [
   { u: U_S0 + 70, w: 9, amp: 92 },          // lighthouse point
@@ -27,6 +29,7 @@ const FEAT = [
 const smooth = (t) => t * t * (3 - 2 * t);
 function marginAt(u, base, grow) {
   let m = base + 4 * Math.sin(u * 0.031 + 1) + 2.5 * Math.sin(u * 0.077 + 2) + 1.5 * Math.sin(u * 0.19);
+  if (u < LN) m += 166 * (1 - smooth(clamp((Math.abs(GX0 + u - CIRCUIT_X) - 101) / 51, 0, 1)));
   for (const f of FEAT) { const d = u - f.u; m += f.amp * Math.exp(-(d * d) / (2 * f.w * f.w)); }
   return Math.max(11, m) + grow;
 }
@@ -168,6 +171,8 @@ const GRASS = { x0: GX0 - 4, x1: GX1 + 4, z0: GZ0 - 4, z1: GZ1 + 3 };
 export function surfaceAt(x, z) {
   if (onPier(x, z)) return 'wood';
   if (!isLand(x, z)) return 'water';
+  const circuit = circuitSurface(W.circuit, x, z);
+  if (circuit) return circuit;
   if (x > GX0 && x < GX1 && z > GZ0 && z < GZ1) { const b = blockAt(x, z); return !b ? 'road' : b.type === 'park' ? 'grass' : 'pave'; }
   if (x > GRASS.x0 && x < GRASS.x1 && z > GRASS.z0 && z < GRASS.z1) return 'grass';
   return 'sand';
@@ -1095,6 +1100,8 @@ export function updateWorld(dt) {
 export function buildWorld() {
   buildCoast();
   buildRoads();
+  W.circuit = buildCircuit(CIRCUIT_X, GZ0 - 29, GZ0, prop, flat, addAABB);
+  W.landmarks.circuit = W.circuit.grid;
   const ct = S.concreteTex(); ct.repeat.set(30, 30);
   const slabMat = toon('#ffffff', { map: ct });
   for (const b of W.blocks) {

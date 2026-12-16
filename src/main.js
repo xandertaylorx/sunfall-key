@@ -5,7 +5,7 @@ import { updateAudio, setVolume, vol, STATIONS } from './audio.js';
 import { bark, bubble, updateBarks } from './barks.js';
 import { updateJobs, jobPrompt, bizPrompt, failJob, jobEvent, jobActive, storyInfo } from './jobs.js';
 import { W, buildWorld, pointInBuilding, setNight, updateWorld, neighbor, roadRoute, nearestNode, lineOfSight, groundY, shoreDist } from './world.js';
-import { Car, randomType, aiInit, placeOnEdge, aiDrive, leaveSpot, laneAt, updateDebris, removeCar, HEAD_MAT } from './vehicles.js';
+import { Car, TYPES, randomType, aiInit, placeOnEdge, aiDrive, leaveSpot, laneAt, updateDebris, removeCar, HEAD_MAT } from './vehicles.js';
 import { Ped, WEAPONS, shoot, punch, panicAt, spawnPedNear, drawPeople, throwGrenade, updateGrenades } from './people.js';
 import { wanted, crime, crimeAt, clearWanted, updatePolice, copThink, roadblock, resetPolice, spawnRaid } from './police.js';
 import { makeOutfit, copOutfit, playerOutfit, begin as beginChars, end as endChars, updateGibs, drawGibs } from './chars.js';
@@ -14,12 +14,15 @@ import { buildInterior, destroyInterior, animateInterior, shop } from './interio
 import { anchorPos } from './engine.js';
 import { updateSea } from './sea.js';
 import { spawnCraft, nearbyCraft, boardCraft, leaveCraft, updateCraft, resetCraft } from './craft.js';
+import { spawnGrid, startCircuitRace, circuitControls, circuitRivalInput, updateCircuit } from './circuit-race.js';
+import { CIRCUIT_NAME, inCircuitRect } from './circuit-map.js';
 import { hasSave, readSave, writeSave, applySave, clearSave, ago } from './save.js';
 
 resize();
 addEventListener('resize', resize);
 buildWorld();
 spawnCraft();
+spawnGrid();
 
 // ---------- parked cars ----------
 function parkedCar(s, type) {
@@ -31,6 +34,14 @@ function parkedCar(s, type) {
 }
 for (const s of W.lotSpots) if (Math.random() < 0.75) parkedCar(s, s.type);
 for (const s of W.spots) if (Math.random() < 0.2 && !G.cars.some((c) => Math.hypot(c.x - s.x, c.z - s.z) < 5)) parkedCar(s);
+
+// Keep a few distinctive models findable even on a quiet traffic seed.
+for (const [type, x, z] of [['supercar', W.xs[7], W.zs[2]], ['ev', W.xs[5], W.zs[3]],
+  ['beater', W.xs[2], W.zs[5]], ['suv', W.xs[8], W.zs[6]], ['muscle', W.xs[3], W.zs[4]]]) {
+  const s = W.spots.filter((p) => !G.cars.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 5))
+    .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+  if (s) parkedCar(s, type);
+}
 
 // ---------- player ----------
 const home = W.blocks.find((b) => b.type === 'shops' && b.cj0 === W.MAINJ - 1 && b.ci0 === 3) || W.blocks[0];
@@ -65,6 +76,7 @@ shop.setArmor = (v) => { G.armor = v; };
 shop.outfit = (i) => { G.style = i + 1; G.player.o = playerOutfit(G.style); };
 // park one of your cars at the kerb nearest your home (used when loading a save)
 shop.buyCarFree = (type, color) => {
+  if (!TYPES[type]) return false;
   const h = W.safehouse || G.player; let best = null, bd = 1e9;
   for (const s of W.spots) { if (s.car && G.cars.includes(s.car)) continue; const d = Math.hypot(s.x - h.x, s.z - h.z); if (d < bd && !G.cars.some((c) => Math.hypot(c.x - s.x, c.z - s.z) < 4)) { bd = d; best = s; } }
   if (!best) return false;
@@ -72,6 +84,7 @@ shop.buyCarFree = (type, color) => {
   return true;
 };
 shop.buyCar = (type, price) => {
+  if (!TYPES[type]) return false;
   const door = G.interior ? G.interior.door : G.player;
   let best = null, bd = 1e9;
   for (const s of W.spots) { if (s.car && G.cars.includes(s.car)) continue; const d = Math.hypot(s.x - door.x, s.z - door.z); if (d < bd && !G.cars.some((c) => Math.hypot(c.x - s.x, c.z - s.z) < 4)) { bd = d; best = s; } }
@@ -353,6 +366,7 @@ function enterCar(c) {
   for (const q of G.peds) if (q.ownCar === c) q.ownCar = null;
   G.playerCar = c; p.inCar = c; p.aiming = false;
   sfx('door');
+  startCircuitRace(c);
 }
 G.fn.afterExit = (c) => { stopAuto(c); if (c.park) cancelPark(c); parkMarker.visible = false; if (c.ai) c.ai.mode = 'abandoned'; };
 function exitCar(instant) {
@@ -433,7 +447,7 @@ function garageNear(c) {
 }
 // what a chop shop will pay: by model, less the damage
 const CAR_VALUE = { compact: 180, sedan: 320, pickup: 300, van: 260, sports: 900, police: 0, swat: 0 };
-function carValue(c) { return Math.round((CAR_VALUE[c.type] || 200) * (0.3 + 0.7 * Math.max(0, c.hp / c.maxHp)) / 10) * 10; }
+function carValue(c) { return Math.round((c.T.value ?? CAR_VALUE[c.type] ?? 200) * (0.3 + 0.7 * Math.max(0, c.hp / c.maxHp)) / 10) * 10; }
 const PAINT = ['#e63946', '#f1faee', '#1d3557', '#ffb703', '#2a9d8f', '#111111', '#ff3d8b', '#8ecae6', '#6a994e'];
 // ---------- districts ----------
 function districtOf(b) {
@@ -450,6 +464,7 @@ function districtOf(b) {
   return 'SOUTHSIDE';
 }
 function districtAt(x, z) {
+  if (inCircuitRect(W.circuit.site, x, z)) return CIRCUIT_NAME.toUpperCase();
   const L = W.land;
   if (z > W.zs[W.NZ - 1] + 10 && z < L.maxZ + 20) return 'SUNSET BEACH';
   if (x > W.grid.x1 && z > W.docks[1].z0 - 18 && z < W.docks[3].z1 + 18) return 'THE MARINA';
@@ -459,7 +474,8 @@ function districtAt(x, z) {
   const acc = {};
   for (const b of W.blocks) { const n = districtOf(b); (acc[n] = acc[n] || []).push(b); }
   G.districts = Object.entries(acc).map(([name, bs]) => ({ name, x: bs.reduce((s, b) => s + b.cx, 0) / bs.length, z: bs.reduce((s, b) => s + b.cz, 0) / bs.length }));
-  G.districts.push({ name: 'SUNSET BEACH', x: 0, z: W.beach.z1 - 7 }, { name: 'THE MARINA', x: W.docks[2].x1 + 14, z: W.docks[2].z1 });
+  G.districts.push({ name: 'SUNSET BEACH', x: 0, z: W.beach.z1 - 7 }, { name: 'THE MARINA', x: W.docks[2].x1 + 14, z: W.docks[2].z1 },
+    { name: 'NORTH HEAD', x: W.circuit.grid.x + 14, z: W.circuit.grid.z - 33 });
 }
 let districtT = 0, lastDistrict = null;
 function updateDistrict(dt) {
@@ -637,6 +653,20 @@ function playerControl(dt) {
     pin.steer = steering();
     pin.hb = K('Space');
     const manual = pin.thr || pin.steer || pin.hb;
+    const track = circuitControls(c, dt, manual);
+    if (track) {
+      if (c.park) cancelPark(c);
+      if (G.autodrive || c.pilot) stopAuto(c);
+      if (track.input !== null) {
+        const input = track.input || pin;
+        pin.thr = input.thr;
+        c.step(dt, input);
+      }
+      parkMarker.visible = false;
+      G.promptText = track.prompt;
+      p.x = c.x; p.z = c.z; p.vx = p.vz = 0;
+      return;
+    }
     if (c.spotRef && Math.hypot(c.x - c.spotRef.x, c.z - c.spotRef.z) > 4) { if (c.spotRef.car === c) c.spotRef.car = null; c.spotRef = null; }
     if (G.pressed.KeyG || G.pressed.KeyV) {
       const fast = !!G.pressed.KeyV;
@@ -699,7 +729,10 @@ function playerControl(dt) {
   G.aimHot = p.aiming && !!assistTarget(p, p.aim, WEAPONS[G.weapon].range);
   if (!G.promptText && parkedCraft) G.promptText = 'E  board ' + parkedCraft.name;
   if (p.swim) return;
-  if (ride && !G.promptText) G.promptText = ride.driver ? 'E  steal car' : 'E  get in';
+  if (ride && !G.promptText) {
+    const name = ride.T.name ? ' ' + ride.T.name : '';
+    G.promptText = Number.isInteger(ride.gridSlot) && !G.trackRace ? 'E  race in ' + (ride.T.name || 'this car') : ride.driver ? 'E  steal' + (name || ' car') : 'E  get in' + name;
+  }
   attacks(dt, p);
 }
 // soft aim assist: nudge the shot onto a person close to the crosshair line
@@ -929,7 +962,8 @@ function tick(dt) {
   for (const car of G.cars) if (car.ai && car.ai.rage > 0 && car.driver === 'ai') { car.ai.rage -= dt; car.vx *= 1 - dt * 3; car.vz *= 1 - dt * 3; if (car.ai.rage <= 0 && car.speed < 5) driverOut(car, 'confront'); }
   for (const car of G.cars) {
     if (car.sleep && !car.driver) continue;
-    if ((car.driver === 'ai' || car.driver === 'cop') && car.ai && car.ai.mode !== 'parked') car.step(dt, aiDrive(car, dt));
+    if (car.driver === 'circuit') { const input = circuitRivalInput(car, dt); if (input) car.step(dt, input); }
+    else if ((car.driver === 'ai' || car.driver === 'cop') && car.ai && car.ai.mode !== 'parked') car.step(dt, aiDrive(car, dt));
     else if (car.driver !== 'player') car.step(dt, pin0);
   }
   Car.collidePairs();
@@ -938,6 +972,7 @@ function tick(dt) {
   const space = piloting && K('Space'), shift = piloting && (K('ShiftLeft') || K('ShiftRight'));
   updateCraft(dt, piloting ? throttle() : 0, piloting ? steering() : 0, space, Number(space) - Number(shift));
   for (const p of [...G.peds]) p.update(dt);
+  if (G.state !== 'title') updateCircuit(dt);
   updatePolice(dt); updateGrenades(dt); updateRings(dt); if (G.state !== 'title') { updateWeather(dt); updateJobs(dt); }
   updateInterior(dt); updatePickups(dt); if (G.state !== 'title') { updateDistrict(dt); updateSea(dt); autosave(dt); }
   if (G.drunk > 0) G.drunk -= dt;

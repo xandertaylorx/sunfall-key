@@ -6,6 +6,7 @@ import { WEAPONS } from './people.js';
 import { engineState } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+const circuitPanel = $('circuit');
 const el = { armor: $('armor'), armorbar: $('armorbar'), cashdelta: $('cashdelta'), savetag: $('savetag'), stars: $('stars'), clock: $('clock'), hp: $('hp'), carhpbar: $('carhpbar'), carhp: $('carhp'), weapon: $('weapon'), cash: $('cash'), district: $('district'), speed: $('speed'), toast: $('toast'), objective: $('objective'), dialog: $('dialog'), banner: $('banner'), radio: $('radio'), rpm: $('rpm'), center: $('center'), prompt: $('prompt'), arrestbar: $('arrestbar'), arrest: $('arrest'), wheel: $('wheel') };
 const last = {};
 function set(k, prop, v) { if (last[k + prop] !== v) { last[k + prop] = v; if (prop === 'html') el[k].innerHTML = v; else el[k].style[prop] = v; } }
@@ -95,9 +96,19 @@ function buildBg() {
   const col = { houses: '#b7d79a', shops: '#f2c18a', down: '#b9bccd', park: '#5fae5a', parking: '#9a9aa6', gas: '#ef8a7a', trailers: '#d8bf90', ind: '#a8a090', police: '#8fa8e0', hospital: '#f3f3f6', motel: '#f6c7a5' };
   for (const b of W.blocks) { const [bx, bz] = toM(b.minX, b.minZ); c.fillStyle = col[b.type] || '#ccc'; c.fillRect(bx, bz, (b.maxX - b.minX) * PX, (b.maxZ - b.minZ) * PX); }
   for (const a of W.aabbs) { if (a.h < 2.5) continue; const [ax, az] = toM(a.minX, a.minZ); c.fillStyle = '#00000022'; c.fillRect(ax, az, (a.maxX - a.minX) * PX, (a.maxZ - a.minZ) * PX); }
+  const track = W.circuit;
+  for (const [r, color] of [[track.site, '#83a261'], [track.access, '#55515a'], [track.apron, '#77747d']]) {
+    const [x, z] = toM(r.x0, r.z0);
+    c.fillStyle = color;
+    c.fillRect(x, z, (r.x1 - r.x0) * PX, (r.z1 - r.z0) * PX);
+  }
+  c.beginPath();
+  track.pts.forEach((p, i) => { const [x, z] = toM(p.x, p.z); if (i) c.lineTo(x, z); else c.moveTo(x, z); });
+  c.closePath(); c.strokeStyle = '#3b3a45'; c.lineWidth = 2 * track.half * PX; c.lineJoin = 'round'; c.stroke();
   const icon = (p, t, bgc) => { if (!p) return; const [ix, iz] = toM(p.x, p.z); c.fillStyle = bgc; c.fillRect(ix - 7, iz - 7, 14, 14); c.fillStyle = '#fff'; c.font = 'bold 11px monospace'; c.textAlign = 'center'; c.fillText(t, ix, iz + 4); };
   icon(W.landmarks.police, 'P', '#24457e'); icon(W.landmarks.hospital, '+', '#e63946');
   icon(W.landmarks.lighthouse, '^', '#d62828'); icon(W.landmarks.pier, 'O', '#ff8fab'); icon(W.landmarks.islet, '?', '#2a9d8f');
+  icon(W.landmarks.circuit, 'R', '#bc533d');
   // services you can walk into
   const SVC = { BOUTIQUE: ['C', '#c9184a'], SURF: ['C', '#c9184a'], GUNS: ['G', '#3a3a44'], BANK: ['$', '#2a9d8f'], CASINO: ['7', '#9d4edd'], BAR: ['B', '#7b2cbf'], CLUB: ['♪', '#f72585'], KARAOKE: ['♪', '#f72585'], AUTO: ['W', '#f77f00'], PHARMACY: ['+', '#2a9d8f'], DINER: ['F', '#e85d04'], TACOS: ['F', '#e85d04'], PIZZA: ['F', '#e85d04'], BURGERS: ['F', '#e85d04'], DONUTS: ['F', '#e85d04'], CAFE: ['F', '#e85d04'], SAFEHOUSE: ['H', '#ffb703'], 'GAS MART': ['S', '#d62828'], MARKET: ['S', '#d62828'], LIQUOR: ['S', '#d62828'] };
   for (const d of W.doors || []) { const v = SVC[d.it.name]; if (v) icon(d, v[0], v[1]); }
@@ -142,7 +153,7 @@ export function drawBigMap() {
   bx.fillStyle = '#fff'; bx.font = '20px monospace'; bx.textAlign = 'center';
   bx.fillText('SUNFALL KEY', innerWidth / 2, 34);
   bx.font = '14px monospace'; bx.fillStyle = '#cfc6e6';
-  bx.fillText('B  speedboat     H+  helicopter', innerWidth / 2, 57);
+  bx.fillText('B  speedboat     H+  helicopter     R  raceway', innerWidth / 2, 57);
   bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  V fast autodrive  ·  M close', innerWidth / 2, innerHeight - 36);
   bx.fillText('G guns  F food  S store  $ bank  7 casino  W garage  H home  ! story  J job', innerWidth / 2, innerHeight - 18);
 }
@@ -161,6 +172,7 @@ function drawMinimap() {
   const dot = (x, z, col, r = 2) => { const [ax, az] = toM(x, z); const dx = ax - px + R, dz = az - pz + R; if (Math.hypot(dx - R, dz - R) > R - 3) return; mx.fillStyle = col; mx.fillRect(dx - r, dz - r, r * 2, r * 2); };
   const rmap = (x, z) => { const [ax, az] = toM(x, z); return [ax - px + R, az - pz + R]; };
   routeLine(mx, G.gps, rmap, 3);
+  if (G.circuitGate) blip(mx, ...rmap(G.circuitGate.x, G.circuitGate.z), { c: '#ffd360' }, 5);
   if (G.search) { const [sx, sz] = rmap(G.search.x, G.search.z); mx.fillStyle = Math.floor(G.time * 3) % 2 ? '#ff304038' : '#3060ff38'; mx.beginPath(); mx.arc(sx, sz, G.search.r * PX, 0, 7); mx.fill(); mx.strokeStyle = '#ff5060'; mx.lineWidth = 2; mx.stroke(); }
   for (const b of G.blips) { let [x, z] = rmap(b.x, b.z); const d = Math.hypot(x - R, z - R); if (d > R - 11) { if (!b.main) continue; x = R + ((x - R) / d) * (R - 11); z = R + ((z - R) / d) * (R - 11); } blip(mx, x, z, b, 5); }
   if (G.waypoint && !G.waypoint.job) {
@@ -244,6 +256,13 @@ export function drawWheel(sel) {
 
 let mmT = 0;
 export function updateHUD(dt) {
+  const display = G.circuitHud;
+  circuitPanel.hidden = !display;
+  if (display) {
+    if (circuitPanel.firstElementChild.textContent !== display.title) circuitPanel.firstElementChild.textContent = display.title;
+    if (circuitPanel.lastElementChild.textContent !== display.detail) circuitPanel.lastElementChild.textContent = display.detail;
+  }
+  el.objective.classList.toggle('below-circuit', !!display);
   let s = '';
   for (let i = 1; i <= 6; i++) s += `<span class="${i <= wanted.stars ? 'on' : 'off'}">★</span>`;
   set('stars', 'html', s);
@@ -258,10 +277,10 @@ export function updateHUD(dt) {
   const ride = car || craft;
   set('carhpbar', 'display', ride ? 'block' : 'none');
   if (ride) set('carhp', 'width', Math.max(0, (ride.hp / ride.maxHp) * 100) + '%');
-  set('rpm', 'display', car ? 'block' : 'none'); if (car) { el.rpm.firstElementChild.style.width = Math.round(Math.min(1, engineState.rpm) * 100) + '%'; el.rpm.dataset.g = car.reversing ? 'R' : engineState.gear; el.rpm.classList.toggle('red', engineState.rpm > 0.93); }
+  set('rpm', 'display', car ? 'block' : 'none'); if (car) { el.rpm.firstElementChild.style.width = Math.round(Math.min(1, engineState.rpm) * 100) + '%'; el.rpm.dataset.g = car.reversing ? 'R' : car.T.electric ? 'D' : engineState.gear; el.rpm.classList.toggle('red', engineState.rpm > 0.93); }
   const speed = craft?.type === 'speedboat' ? `${Math.round(craft.speed * 2.27)}<small> KT</small>`
     : craft ? `${Math.round(craft.speed * 4.2)}<small> KM/H · ${craft.landed ? 'LANDED' : 'ALT ' + Math.round(craft.y) + ' M'}</small>`
-      : car ? `${Math.round(car.speed * 4.2)}<small> KM/H</small>` : '';
+      : car ? `${Math.round(car.speed * 4.2)}<small> KM/H${car.T.name ? ' · ' + car.T.name : ''}</small>` : '';
   set('speed', 'html', speed);
   $('weaponcard').style.display = craft ? 'none' : '';
   el.prompt.classList.toggle('craft-controls', !!craft);

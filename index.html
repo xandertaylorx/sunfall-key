@@ -52,6 +52,8 @@
   #arrest{height:100%;background:#3a86ff;width:0}
   #wheel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:none;width:360px;height:360px;image-rendering:pixelated}
   #objective{position:absolute;left:20px;top:18px;max-width:min(420px,34vw)}
+  #circuit{position:absolute;left:20px;top:18px;padding:8px 12px;border-left:4px solid var(--sun);background:#120c1cbb;font-size:clamp(12px,1.55vw,20px)}
+  #circuit b,#circuit span{display:block} #circuit b{color:var(--sun)} #objective.below-circuit{top:98px}
   #objective b{display:block;font-size:21px;color:var(--sun);line-height:1.25} #objective b span{display:block;font-size:17px;color:#fff;margin-top:3px}
   #objective i{display:inline-block;font-style:normal;font-size:20px;margin-top:6px} #objective em{font-style:normal;color:var(--cash);margin-left:14px;font-size:24px} #objective em.low{color:var(--hot);animation:blink .4s steps(1) infinite}
   #dialog{position:absolute;left:50%;bottom:112px;transform:translateX(-50%);width:min(640px,calc(100vw - 480px));min-width:280px;opacity:0;transition:opacity .25s;background:#120c1cdd;border:3px solid var(--ink);border-left:6px solid var(--sun);padding:9px 16px;font-size:17px;line-height:1.4;text-shadow:2px 2px 0 var(--ink)}
@@ -124,6 +126,7 @@
     <div id="stars"></div>
   </div>
   <div id="objective"></div>
+  <div id="circuit" hidden><b></b><span></span></div>
   <div id="dialog"></div>
   <div id="banner"></div>
   <div id="radio"></div>
@@ -194,7 +197,7 @@
       <dt>HELICOPTER</dt><dd>W/S fly · A/D turn · Space climb · Shift descend</dd>
       <dt>M</dt><dd>Map, click it to set a waypoint</dd>
       <dt>G</dt><dd>Autodrive to your waypoint, or get away from the cops</dd>
-      <dt>V</dt><dd>Fast autodrive, even without a wanted level</dd>
+      <dt>V</dt><dd>Fast autodrive, or race autodrive at North Head Raceway</dd>
       <dt>P</dt><dd>Auto-park</dd>
       <dt>Q / H</dt><dd>Radio, horn</dd>
       <dt>X</dt><dd>Surrender to the police</dd>
