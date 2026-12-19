@@ -1,5 +1,6 @@
 // Blocky 3D characters drawn as one instanced mesh, with procedural animation,
 // ragdoll-style falls, dismemberment and flying gibs.
+import { circleVsWorld } from './world.js';
 import { THREE, scene, toon, BOX, G, particle, decal, ghostMat } from './engine.js';
 
 const MAX = 8000;
@@ -115,7 +116,7 @@ function drawBody(p) {
   }
   p.rootM.copy(root);
   const hipY = 0.86 * Hs;
-  const lost = p.lost;
+  const lost = G.gore ? p.lost : {};
   // legs
   for (const s of [1, -1]) {
     const key = s > 0 ? 'legL' : 'legR';
@@ -178,15 +179,23 @@ function drawBody(p) {
 // ---------- gibs ----------
 const gibs = [];
 export function spawnGib(x, y, z, vx, vy, vz, sx, sy, sz, color) {
+  if (!G.gore) return;
   gibs.push({ x, y, z, vx, vy, vz, rx: 0, ry: Math.random() * 6, rz: 0, wx: (Math.random() - 0.5) * 18, wz: (Math.random() - 0.5) * 18, sx, sy, sz, color, life: 40, bleed: 2.5, landed: false });
   if (gibs.length > 120) gibs.shift();
 }
 export function updateGibs(dt) {
+  if (!G.gore) { gibs.length = 0; return; }
   const gy = G.fn.groundY || (() => 0);
   for (let i = gibs.length - 1; i >= 0; i--) {
     const g = gibs[i];
     g.life -= dt; if (g.life <= 0) { gibs.splice(i, 1); continue; }
     g.vy -= 25 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt;
+    if (!g.landed || Math.abs(g.vx) + Math.abs(g.vz) > 0.3) {
+      circleVsWorld(g, 0.14, (nx, nz) => {
+        const bounce = Math.min(0, g.vx * nx + g.vz * nz) * 1.4;
+        g.vx -= nx * bounce; g.vz -= nz * bounce;
+      }, null, g.y - 0.1);
+    }
     g.rx += g.wx * dt; g.rz += g.wz * dt;
     const floor = gy(g.x, g.z) + Math.min(g.sx, g.sy, g.sz) / 2;
     if (g.y < floor) {
@@ -203,14 +212,16 @@ export function updateGibs(dt) {
   }
 }
 export function drawGibs() {
+  if (!G.gore) return;
   for (const g of gibs) {
     L.compose(V.set(g.x, g.y, g.z), Q.setFromEuler(E.set(g.rx, g.ry, g.rz)), SV.set(g.sx, g.sy, g.sz));
     if (n < MAX) { bodyMesh.setMatrixAt(n, L); bodyMesh.setColorAt(n, g.color); n++; }
   }
 }
 export function bloodBurst(x, y, z, dx, dz, count, force = 4) {
+  if (!G.gore) count = Math.min(count, 3);
   for (let i = 0; i < count; i++) {
-    const s = force * (0.4 + Math.random());
+    const s = force * (i % 4 === 0 ? -0.3 : 0.3 + Math.random() * 0.95);
     particle(x, y, z, dx * s + (Math.random() - 0.5) * 3, 1 + Math.random() * 3, dz * s + (Math.random() - 0.5) * 3, 1.2, 0.1 + Math.random() * 0.12, Math.random() < 0.5 ? '#a3191b' : '#7a0f14', { g: 22, blood: true });
   }
   for (let i = 0; i < 3; i++) particle(x, y, z, dx * 1.5 + (Math.random() - 0.5), Math.random(), dz * 1.5 + (Math.random() - 0.5), 0.25, 0.3, '#c0282b', { s1: 0.6, drag: 4 });

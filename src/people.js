@@ -6,6 +6,7 @@ import { bark } from './barks.js';
 import { makeOutfit, drawPed, spawnGib, bloodBurst, RED, CS } from './chars.js';
 import * as grenade from './grenade.js';
 import { fireRounds, wallAlong } from './gunfire.js';
+import { bodyContact } from './driving.js';
 import { WEAPONS } from './handling.js';
 export { WEAPONS };
 
@@ -53,9 +54,10 @@ export class Ped {
     if (kind !== 'punch') bloodBurst(this.x, hy, this.z, nx, nz, 9 + Math.min(18, dmg / 2.5), kind === 'blast' ? 8 : 6);
     else bloodBurst(this.x, hy, this.z, nx, nz, 2, 2);
     this.bleed = Math.min(6, this.bleed + dmg / 20);
+    if (kind !== 'punch') this.bled = true;
     // dismemberment
     const sev = kind === 'blast' ? dmg : kind === 'car' ? dmg * 0.6 : kind === 'bullet' && dmg > 13 ? dmg * (zone === 'head' ? 1.8 : 1) : 0;
-    if (sev > 40 && (this.dead ? Math.random() < 0.3 : this.hp <= 0 || Math.random() < 0.3)) {
+    if (sev > 40 && (!this.isPlayer || this.hp <= 0) && (this.dead ? Math.random() < 0.3 : this.hp <= 0 || Math.random() < 0.3)) {
       if (zone === 'head' && !this.lost.head && kind === 'bullet') this.dismember('head', nx, nz, sev);
       else if (LIMBS.includes(zone)) this.dismember(zone, nx, nz, sev);
       else if (kind !== 'bullet') { this.dismember(pick(LIMBS), nx, nz, sev); if (sev > 110) this.dismember(pick([...LIMBS, 'head']), nx, nz, sev); }
@@ -85,11 +87,11 @@ export class Ped {
     if (this.lost[part]) return;
     this.lost[part] = true;
     const o = this.o, H = o.H, y = this.rag ? this.rag.cy : this.y + (part === 'head' ? 1.7 : part.startsWith('leg') ? 0.5 : 1.25) * H * CS;
-    const f = 4 + sev * 0.06, ux = nx * f + (Math.random() - 0.5) * 4, uz = nz * f + (Math.random() - 0.5) * 4;
+    const f = Math.min(16, 4 + sev * 0.06), ux = nx * f + (Math.random() - 0.5) * 4, uz = nz * f + (Math.random() - 0.5) * 4;
     if (part === 'head') {
       spawnGib(this.x, y, this.z, ux, 5 + Math.random() * 4, uz, 0.32, 0.34, 0.32, o.skin);
       if (o.hairStyle !== 'bald') spawnGib(this.x, y + 0.2, this.z, ux * 1.1, 6, uz * 1.1, 0.34, 0.1, 0.34, o.hat ? o.hat.c : o.hair);
-      for (let i = 0; i < 24; i++) particle(this.x, y, this.z, (Math.random() - 0.5) * 6 + nx * 3, 2 + Math.random() * 6, (Math.random() - 0.5) * 6 + nz * 3, 1.5, 0.08 + Math.random() * 0.14, Math.random() < 0.5 ? '#b81c1f' : '#7a0f14', { g: 22, blood: true });
+      if (G.gore) for (let i = 0; i < 24; i++) particle(this.x, y, this.z, (Math.random() - 0.5) * 6 + nx * 3, 2 + Math.random() * 6, (Math.random() - 0.5) * 6 + nz * 3, 1.5, 0.08 + Math.random() * 0.14, Math.random() < 0.5 ? '#b81c1f' : '#7a0f14', { g: 22, blood: true });
       this.hp = Math.min(this.hp, -1);
     } else {
       const leg = part.startsWith('leg');
@@ -132,7 +134,7 @@ export class Ped {
         this.yaw += wrapAngle(this.crawlA - this.yaw) * Math.min(1, dt * 2);
         const sp = 0.55 * Math.max(0, Math.sin(this.phase)), q = { x: this.x + Math.sin(this.yaw) * sp * dt, z: this.z + Math.cos(this.yaw) * sp * dt }; circleVsWorld(q, 0.4); this.x = q.x; this.z = q.z;
         const P = this.pose, k = Math.sin(this.phase); P.armL = -2.4 + k * 0.7; P.armR = -2.4 - k * 0.7; P.outL = P.outR = 0.3; P.legL = k * 0.3; P.legR = -k * 0.3; P.head = -0.5;
-        if (Math.random() < dt * 3) decal(this.x, this.z, 0.35, '#7a0f14', this.yaw, 1.6);
+        if (G.gore && Math.random() < dt * 3) decal(this.x, this.z, 0.35, '#7a0f14', this.yaw, 1.6);
         if (Math.random() < dt * 0.25) bark(this, 'help');
       }
       this.hp -= dt * 1.1; if (this.hp <= 0) this.die(null, 0, 0, 'bleed', 1);
@@ -161,9 +163,11 @@ export class Ped {
   }
   hitByCar(c, lf, ll) {
     if (this.hitCD > 0 || this.inside) return;
-    const s = c.speed;
+    if (this.rag?.air) return;
+    const contact = bodyContact(c, lf, ll, this.rag?.vx ?? this.vx, this.rag?.vz ?? this.vz);
+    const s = Math.min(contact.speed, c.speed + 3, 40);
     const fx = Math.sin(c.a), fz = Math.cos(c.a);
-    if (s < 3.2 || (this.dead && this.rag && this.rag.air)) {
+    if (s < 3.2) {
       // nudge aside
       const side = ll >= 0 ? 1 : -1, hw = c.T.w / 2 + 0.4;
       this.x = c.x + fz * side * hw + fx * lf; this.z = c.z - fx * side * hw + fz * lf;
@@ -172,16 +176,25 @@ export class Ped {
       return;
     }
     this.hitCD = 0.6;
+    const { nx, nz } = contact;
+    c.pedHit = G.time;
+    if (G.gore && s > 7) {
+      const wheel = ll > 0 ? 1 : 0;
+      c.stains ??= [0, 0];
+      c.stains[wheel] = Math.min(14, s * 0.55);
+      if (Math.abs(ll) < 0.4) c.stains[1 - wheel] = c.stains[wheel] * 0.7;
+    }
     const dmg = this.isPlayer ? Math.min(42, s * 2.2) : s * s * 0.3 + 5, mine = c.driver === 'player', by = mine ? 'player' : null, wasDead = this.dead;
     sfx('thud', this.x, this.z, clamp(s / 12, 0.5, 1.5)); if (s > 9) { sfx('splat', this.x, this.z); sfx('bump', this.x, this.z, 0.9, 0.8); }
-    this.hurt(dmg, c.x, c.z, by, 'car', pick(['torso', 'legL', 'legR']), [fx, fz]);
+    this.hurt(dmg, c.x, c.z, by, 'car', pick(['torso', 'legL', 'legR']), [nx, nz]);
     // thrown off the bumper: faster means higher, and off-centre hits spin away to the side
     const side = clamp(ll / (c.T.w / 2), -1, 1) * (1.5 + s * 0.18), k = wasDead ? 0.55 : 0.75 + Math.min(0.35, s * 0.02), hi = wasDead ? Math.min(3, s * 0.12) : Math.min(10, 1.4 + s * 0.34);
-    const vx = c.vx * k + fz * side, vz = c.vz * k - fx * side;
-    if (this.dead) { this.launch(vx, hi, vz, (Math.random() - 0.5) * (4 + s * 0.6)); if (wasDead && s > 14 && Math.random() < 0.5) this.dismember(pick(LIMBS), fx, fz, 80); }
+    const vx = nx * s * k + fz * side, vz = nz * s * k - fx * side;
+    if (this.dead) { this.launch(vx, hi, vz, clamp(-side * 2.2, -13, 13) + (Math.random() - 0.5) * 3); if (wasDead && s > 14 && Math.random() < 0.5) this.dismember(pick(LIMBS), nx, nz, 80); }
     else this.goDown(vx, vz, 1.2 + s * 0.12, !this.isPlayer && !this.isCop && this.hp < 14, hi * 0.7);
-    if (mine) { shake(0.25 + s * 0.03); kick(fx, fz, -0.02 * s); if (s > 8) hitstop(Math.min(0.06, s * 0.0028)); if (s > 10 && Math.random() < 0.5) particle(c.x + fx * 1.6, c.y + 1.3, c.z + fz * 1.6, 0, 0.5, 0, 0.4, 0.5, '#a3191b', { s1: 0.9 }); }
-    c.vx *= 0.955; c.vz *= 0.955;
+    if (mine) { shake(0.25 + s * 0.03); kick(nx, nz, -0.02 * s); if (s > 8) hitstop(Math.min(0.06, s * 0.0028)); if (G.gore && s > 10 && Math.random() < 0.5) particle(c.x + nx * 1.6, c.y + c.hop + 1.3, c.z + nz * 1.6, 0, 0.5, 0, 0.4, 0.5, '#a3191b', { s1: 0.9 }); }
+    const impulse = Math.min(s, c.speed) * 0.052;
+    c.vx -= nx * impulse; c.vz -= nz * impulse;
     if (c.damage) c.damage(s * 0.25);
     if (c.ai && c.driver === 'ai') c.ai.panic = 6;
   }
@@ -304,6 +317,7 @@ export class Ped {
   }
   doBleed(dt) {
     this.bleed -= dt * (this.dead ? 0.25 : 0.8);
+    if (!G.gore) return;
     if (Math.random() < dt * (3 + this.bleed * 2)) {
       const y = this.rag ? this.rag.cy : this.y + 1;
       particle(this.x + (Math.random() - 0.5) * 0.3, y, this.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6, 1, 0.1, '#9e1a1c', { g: 20, blood: true });
@@ -316,12 +330,42 @@ export class Ped {
     const floor = gy + 0.16 * CS;
     r.vy -= 24 * dt;
     r.cy += r.vy * dt;
-    if (r.air && r.cy <= floor + 0.02 && r.vy <= 0) r.air = false;
+    if (r.air && r.cy <= floor && r.vy < 0) {
+      const impact = -r.vy;
+      r.cy = floor;
+      r.air = impact > 6;
+      r.vy = r.air ? impact * 0.24 : 0;
+      r.vx *= 0.72; r.vz *= 0.72; r.pv *= 0.45; r.spin *= 0.55;
+      if (impact > 4) sfx('thud', this.x, this.z, Math.min(1.3, impact * 0.1));
+      if (this.bleed > 0 && G.gore && impact > 5) {
+        const speed = Math.hypot(r.vx, r.vz) || 1;
+        bloodBurst(this.x, floor, this.z, r.vx / speed, r.vz / speed, 12, Math.min(speed, 5));
+        decal(this.x, this.z, 0.7, '#780e19', Math.atan2(-r.vz, r.vx), 1.5);
+      }
+      if (!r.air) { r.pitch = wrapAngle(r.pitch); r.settled = true; }
+    }
     const air = r.air;
     const fr = air ? Math.exp(-0.3 * dt) : Math.exp(-5 * dt);
     r.vx *= fr; r.vz *= fr;
     const p = { x: this.x + r.vx * dt, z: this.z + r.vz * dt };
-    circleVsWorld(p, 0.4, (nx, nz) => { const vn = r.vx * nx + r.vz * nz; if (vn < 0) { r.vx -= 1.6 * vn * nx; r.vz -= 1.6 * vn * nz; if (vn < -6) { sfx('thud', this.x, this.z); decal(p.x, p.z, 0.8, '#7a0f14'); } } });
+    circleVsWorld(p, 0.4, (nx, nz) => {
+      const vn = r.vx * nx + r.vz * nz;
+      if (vn >= 0) return;
+      r.vx -= 1.38 * vn * nx; r.vz -= 1.38 * vn * nz;
+      r.spin += clamp((r.vx * nz - r.vz * nx) * 0.18, -3, 3);
+      if (vn < -6) {
+        sfx('thud', this.x, this.z);
+        if (this.bleed > 0) bloodBurst(p.x, r.cy, p.z, nx, nz, 9, 3);
+      }
+    }, null, r.cy - 0.4);
+    if (G.gore && this.bleed > 0 && !air && r.cy < floor + 0.3) {
+      const speed = Math.hypot(r.vx, r.vz);
+      r.smear = (r.smear || 0) - speed * dt;
+      if (speed > 1 && r.smear <= 0) {
+        r.smear = 0.32;
+        decal(p.x, p.z, 0.27 + Math.random() * 0.22, '#77101a', Math.atan2(-r.vz, r.vx), 1.9);
+      }
+    }
     this.x = p.x; this.z = p.z;
     this.yaw += r.spin * dt; r.spin *= Math.exp(-(air ? 0.5 : 6) * dt);
     if (air) { r.pitch += r.pv * dt; r.roll += r.rv * dt; }
@@ -359,8 +403,21 @@ export class Ped {
     P.legL += tw * 0.2; P.armR -= tw * 0.2; P.bob = P.crouch = 0; P.legOut += (0.18 - P.legOut) * Math.min(1, dt * 6);
     // blood pool grows under the body once it's lying still
     if ((this.dead || this.wounded) && this.bled !== false && r.settled && Math.hypot(r.vx, r.vz) < 0.3) {
-      if (this.pool < 0) { this.pool = decal(this.x, this.z, 0.3, '#6d0d11', Math.random() * 3); this.poolSize = 0.3; this.poolX = this.x; this.poolZ = this.z; }
-      if (this.poolSize < 2.6 && (this.bleed > 0 || this.poolSize < 1.6)) { this.poolSize += dt * 0.35; growDecal(this.pool, this.poolSize, this.poolX, this.poolZ); }
+      if (this.pool < 0 || Math.hypot(this.x - this.poolX, this.z - this.poolZ) > 1.4) {
+        this.pool = decal(this.x, this.z, 0.3, '#6d0d11', this.yaw + Math.PI / 2, 1.22);
+        this.poolSize = 0.3; this.poolX = this.x; this.poolZ = this.z;
+        this.edges = [];
+        if (G.gore) for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3;
+          this.edges.push({ a, scale: 0.35 + Math.random() * 0.42, id: decal(this.x, this.z, 0.1, i % 2 ? '#760f18' : '#640e17', a, 1.24) });
+        }
+      }
+      if (this.poolSize < (G.gore ? 1.8 : 0.85) && (this.bleed > 0 || this.poolSize < 1.1)) {
+        const size = this.poolSize += dt * 0.38;
+        growDecal(this.pool, size, this.poolX, this.poolZ);
+        for (const edge of this.edges) growDecal(edge.id, size * edge.scale,
+          this.poolX + Math.cos(edge.a) * size * 0.48, this.poolZ + Math.sin(edge.a) * size * 0.48);
+      }
     }
   }
   move(dt) {

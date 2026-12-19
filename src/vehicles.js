@@ -2,6 +2,7 @@
 import { THREE, scene, G, toon, clamp, wrapAngle, particle, flash, sfx, pick, distToPlayer, decal, hitstop, slowmo, kick, shake, ring, ghostMat } from './engine.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { W, circleVsWorld, groundY, surfaceAt, shoreDist, neighbor, DIRS, axisOf, lightState, roadRoute, nearestNode, lineOfSight, dirBetween, pointInBuilding } from './world.js';
+import { onRunway, takeoff, fly, RISE } from './driving.js';
 import * as S from './sprites.js';
 
 // Handling data, in the spirit of classic top-down crime games' per-car tables:
@@ -175,19 +176,61 @@ export class Car {
   // current maximum front-wheel angle (shrinks with speed so fast cars don't snap around)
   maxSteer() { return this.T.lock / (1 + Math.abs(this.fwdSpeed) / 16); }
   step(dt, inp) {
-    if (this.sleep && !this.driver && !this.sinking) return;
+    if (dt <= 0 || (this.sleep && !this.driver && !this.sinking)) return;
     this.surf = surfaceAt(this.x, this.z);
+    if (this.hop > 0) {
+      const steering = this.jump && this.driver === 'player' ? inp.steer || 0 : 0;
+      const impact = fly(this, dt, steering);
+      this.collideWorld();
+      this.suspend(dt, 0, 0);
+      if (this.jump) {
+        const nose = -Math.atan2(this.vy, Math.max(9, this.speed));
+        this.pitch += (nose - this.pitch) * (1 - Math.exp(-dt * 9));
+      }
+      if (impact) this.land(impact);
+      return;
+    }
     if (this.sinking !== undefined || (this.surf === 'water' && shoreDist(this.x, this.z) >= 2)) { this.sinkStep(dt); return; }
-    const n = 2, h = dt / n, ox = this.vx, oz = this.vz;
-    for (let i = 0; i < n; i++) this.stepOnce(h, inp);
+    const x = this.x, z = this.z, ox = this.vx, oz = this.vz;
+    for (let i = 0; i < 2; i++) this.stepOnce(dt / 2, inp);
     this.collideWorld();
     this.suspend(dt, (this.vx - ox) / dt, (this.vz - oz) / dt);
-    const gy = groundY(this.x, this.z);
-    this.y += (gy - this.y) * Math.min(1, dt * 12);
-    if (this.hop > 0 || this.vy !== 0) { this.vy -= 30 * dt; this.hop += this.vy * dt; if (this.hop <= 0) { this.hop = 0; this.vy = 0; } }
+    const ramp = onRunway(this.x, this.z), gy = groundY(this.x, this.z);
+    if (ramp && !this.hop) {
+      const launch = takeoff(ramp, x, z, this);
+      this.y = gy;
+      const uphill = (ramp.axis === 'x' ? Math.sin(this.a) : Math.cos(this.a)) * Math.sign(ramp[ramp.axis] - this[ramp.axis]);
+      this.pitch += (-0.23 * uphill - this.pitch) * Math.min(1, dt * 20);
+      if (launch) {
+        this.jump = { x: this.x, z: this.z, id: ramp.id, start: G.time };
+        this.y = 0; this.hop = RISE; this.vy = launch;
+        this.pitch = -0.22 * Math.sign(this.fwdSpeed);
+        if (this.driver === 'player') sfx('swing', this.x, this.z, 1.6, 0.65);
+      }
+    } else this.y += (gy - this.y) * (1 - Math.exp(-dt * 15));
+    if (!G.gore) this.stains = null;
+    else if (this.stains && this.speed > 0.5) this.trackStains(dt);
     this.skids(dt, inp);
     this.surfaceFx(dt);
     if (!this.driver && this.speed < 0.05 && Math.abs(this.av) < 0.01 && this.hop === 0) { this.sleep = true; this.vx = this.vz = 0; this.av = 0; this.braking = false; }
+  }
+  land(impact) {
+    const jump = this.jump;
+    this.jump = null;
+    this.y = groundY(this.x, this.z);
+    this.pitchV += Math.min(2.2, impact * 0.14);
+    if (impact < 3) return;
+    sfx('bump', this.x, this.z, clamp(impact / 9, 0.4, 1.4), 0.72);
+    if (!jump || this.surf === 'water') return;
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) {
+      particle(this.x + Math.cos(this.a) * s, this.y + 0.2, this.z - Math.sin(this.a) * s,
+        s * 3, 1 + Math.random(), (Math.random() - 0.5) * 5, 0.55, 0.45, '#dad4c5', { s1: 1, drag: 3 });
+    }
+    if (this.driver === 'player') {
+      shake(impact * 0.055);
+      kick(Math.sin(this.a), Math.cos(this.a), impact * 0.035);
+      if (!(this.hitT >= jump.start)) this.landedJump = { id: jump.id, distance: Math.hypot(this.x - jump.x, this.z - jump.z) };
+    }
   }
   // bicycle model: front and rear tyres each make a sideways force from their slip
   // angle, capped by grip. Rear grip is cut by the handbrake and by throttle (power
@@ -202,15 +245,18 @@ export class Car {
     const hb = !!inp.hb || !this.driver;
     // steering: wheels turn at a finite rate toward the target angle
     const want = dead ? 0 : (inp.steer || 0) * this.maxSteer();
-    const rate = T.turnIn * (Math.abs(want) < Math.abs(this.steerA) ? 1.6 : 1);
+    const counter = want * this.av < 0 && this.slip > 2;
+    const rate = T.turnIn * (counter ? 1.85 : Math.abs(want) < Math.abs(this.steerA) ? 1.6 : 1);
     this.steerA += clamp(want - this.steerA, -rate * dt, rate * dt);
     const d = this.steerA;
     // engine, brakes, drag
     this.braking = false; this.reversing = false;
     const SF = SURF[this.surf] || SURF.road, wet = 1 - 0.2 * G.rain, rub = wet * (1 - 0.14 * this.flats);
+    // Loose surfaces, wet roads and punctures all lengthen stops.
+    const brake = T.brake * Math.sqrt(SF.grip) * rub;
     this.wheelspin = 0;
     if (thr > 0) {
-      if (vf < -0.5) { vf += T.brake * SF.grip * wet * dt; this.braking = true; }
+      if (vf < -0.5) { vf = Math.min(0, vf + brake * dt); this.braking = true; }
       else {
         // full throttle from rest lights up the tyres for a moment before they hook up
         const spin = this.driver === 'player' && vf < 7 && thr > 0.8 ? (1 - vf / 7) * clamp((T.accel - 12) / 16, 0.15, 1) / rub : 0;
@@ -219,11 +265,11 @@ export class Car {
         vf += T.accel * eff * SF.accel * thr * (1 - spin * 0.25) * Math.max(0, 1 - vf / top) ** 0.7 * dt;
       }
     } else if (thr < 0) {
-      if (vf > 0.5) { vf -= T.brake * wet * -thr * dt; this.braking = true; }
+      if (vf > 0.5) { vf = Math.max(0, vf + brake * thr * dt); this.braking = true; }
       else { this.reversing = true; if (vf > -T.max * 0.3) vf -= T.accel * 0.6 * dt; }
     }
     vf -= vf * (thr === 0 ? 0.35 : 0.06) * dt + Math.sign(vf) * Math.min(Math.abs(vf), ((thr === 0 ? 1.2 : 0) + SF.drag) * dt);
-    if (hb) { vf -= Math.sign(vf) * Math.min(Math.abs(vf), (this.driver ? 9 : 12) * dt); if (this.driver) this.braking = true; }
+    if (hb) { vf -= Math.sign(vf) * Math.min(Math.abs(vf), (this.driver ? (thr > 0 && inp.steer ? 6.5 : 9) : 12) * dt); if (this.driver) this.braking = true; }
     const L = T.len * 0.62, a = L / 2, b = L / 2;
     const sp = Math.abs(vf);
     let r = this.av;
@@ -256,7 +302,7 @@ export class Car {
       // a little yaw stability when you let go of the stick
       if (!inp.steer && !hb) r *= Math.exp(-1.5 * dt);
       // tyres bite back: slides settle quickly unless the handbrake is holding the tail out
-      if (!hb) vl *= Math.exp(-1.6 * SG.settle * dt);
+      if (!hb) vl *= Math.exp(-(counter ? 2.5 : 1.6) * SG.settle * rub * dt);
       // tyres scrub speed while sliding
       const slide = Math.min(1, Math.abs(vl) / 8);
       vf -= Math.sign(vf) * slide * (hb ? 2 : 3.4) * dt;
@@ -267,6 +313,23 @@ export class Car {
     this.vx = fx * vf + fz * vl; this.vz = fz * vf - fx * vl;
     this.x += this.vx * dt; this.z += this.vz * dt;
     this.slip = Math.abs(vl);
+  }
+  trackStains(dt) {
+    const distance = this.speed * dt;
+    this.printIn = (this.printIn || 0) - distance;
+    const fx = Math.sin(this.a), fz = Math.cos(this.a);
+    const axle = (this.T.len / 2 - 0.85) * Math.sign(this.fwdSpeed);
+    for (let i = 0; i < 2; i++) {
+      const wet = Math.min(1, this.stains[i] / 9);
+      this.stains[i] = Math.max(0, this.stains[i] - distance * (1 + G.rain));
+      if (this.printIn > 0 || !wet) continue;
+      const offset = (i ? 1 : -1) * (this.T.w / 2 - 0.12);
+      const x = this.x + fz * offset - fx * axle, z = this.z - fx * offset - fz * axle;
+      decal(x, z, 0.12 + 0.15 * wet, wet > 0.45 ? '#721019' : '#53272b',
+        Math.atan2(-this.vz, this.vx), 2.4);
+    }
+    if (this.printIn <= 0) this.printIn = 0.38;
+    if (!this.stains[0] && !this.stains[1]) this.stains = null;
   }
   skids(dt, inp) {
     const sp = this.speed;
@@ -279,7 +342,7 @@ export class Car {
     const fx = Math.sin(this.a), fz = Math.cos(this.a), off = this.T.len / 2 - 0.85, half = this.T.w / 2 - 0.15;
     for (const s of [-1, 1]) {
       const x = this.x - fx * off + fz * s * half, z = this.z - fz * off - fx * s * half;
-      decal(x, z, 0.32, '#1b1a20', this.a, 1.9);
+      decal(x, z, 0.32, '#1b1a20', Math.atan2(-this.vz, this.vx), 1.9);
       if (Math.random() < 0.6) particle(x, this.y + 0.2, z, this.vx * 0.12 + (Math.random() - 0.5), 0.9, this.vz * 0.12 + (Math.random() - 0.5), 1.1, 0.4, '#e6e2da', { s1: 1.9, drag: 1.6 });
       if (this.flats && Math.random() < 0.5) particle(x, this.y + 0.15, z, (Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4, 0.25, 0.1, '#ffd36b', { g: 14 });
     }
@@ -292,7 +355,7 @@ export class Car {
       const smash = { speed: this.speed, vx: this.vx, vz: this.vz, hit: () => { const sp = this.speed; this.vx *= 0.94; this.vz *= 0.94; sfx(sp > 12 ? 'crash' : 'bump', this.x, this.z, 0.8, 1.15); this.damage(sp * 0.1); if (this.driver === 'player') { shake(0.35 + sp * 0.02); hitstop(sp > 14 ? 0.03 : 0); } } };
       circleVsWorld(p, r, (nx, nz) => {
         this.bounce(nx, nz, p.x - nx * r - this.x, p.z - nz * r - this.z, 0.18);
-      }, smash);
+      }, smash, this.y + this.hop);
       this.x += p.x - ox; this.z += p.z - oz;
     }
   }
@@ -384,7 +447,7 @@ export class Car {
       pos.needsUpdate = true;
     });
   }
-  fixBody() { if (this.dents) [this.paintM, this.trimM].forEach((m, gi) => { m.geometry.attributes.position.array.set(this.dents[gi]); m.geometry.attributes.position.needsUpdate = true; }); this.flats = 0; this.shotTyres = 0; this.glassOut = false; }
+  fixBody() { if (this.dents) [this.paintM, this.trimM].forEach((m, gi) => { m.geometry.attributes.position.array.set(this.dents[gi]); m.geometry.attributes.position.needsUpdate = true; }); this.flats = 0; this.shotTyres = 0; this.stains = null; this.glassOut = false; }
   popTyre() {
     if (this.flats >= 2 || this.wreck) return;
     this.flats++; sfx('impact', this.x, this.z, 2.2, 0.7); this.av += (Math.random() < 0.5 ? -1 : 1) * Math.min(2.2, this.speed * 0.08);
@@ -484,6 +547,7 @@ export class Car {
         const dx = B.x - A.x, dz = B.z - A.z;
         const lim = (A.T.len + B.T.len) / 2 + 0.5;
         if (dx * dx + dz * dz > lim * lim) continue;
+        if (A.y + A.hop > B.y + B.hop + B.T.bh + 0.95 || B.y + B.hop > A.y + A.hop + A.T.bh + 0.95) continue;
         collideCars(A, B);
       }
       if (!A.sleep && A.speed > 0.5) hitPeds(A);
@@ -536,10 +600,11 @@ function collideCars(A, B) {
   A.sleep = B.sleep = false;
   const f = -rv; if (f < 2.5) return;
   const pl = A.driver === 'player' ? A : B.driver === 'player' ? B : null, other = pl === A ? B : A;
-  // the car doing the ramming comes off better than the one being hit
-  const av = Math.abs(A.vx * nx + A.vz * nz), bv = Math.abs(B.vx * nx + B.vz * nz);
+  // Damage follows change in speed. A heavy vehicle transmits more of
+  // the impact to a lighter one, even after the velocities have swapped.
+  const hitA = Math.min(f, j / ma * 1.28), hitB = Math.min(f, j / mb * 1.28);
   const fresh = !pl || G.time - (other.plHit || -9) > 0.5;
-  A.impact(f * (av > bv ? 0.72 : 0.9), cx, cz, -nx, -nz); B.impact(f * (bv > av ? 0.72 : 0.9), cx, cz, nx, nz);
+  A.impact(hitA, cx, cz, -nx, -nz); B.impact(hitB, cx, cz, nx, nz);
   const raceContact = other.driver === 'circuit' && Number.isInteger(pl?.gridSlot) && G.trackRace?.phase === 'race';
   if (pl && f > 4 && fresh && !raceContact) {
     other.plHit = G.time; other.lastHitBy = 'player';
@@ -550,7 +615,8 @@ function collideCars(A, B) {
 function hitPeds(c) {
   const fx = Math.sin(c.a), fz = Math.cos(c.a), hl = c.T.len / 2 + 0.35, hw = c.T.w / 2 + 0.35;
   for (const p of G.peds) {
-    if (p.inCar || p.inside) continue;
+    if (p.inCar || p.inside || c.y + c.hop > (p.rag ? p.rag.cy + 0.35 : p.y + 2.25)) continue;
+    if (p.rag && p.rag.cy > c.y + c.hop + c.T.bh + 1.35) continue;
     const dx = p.x - c.x, dz = p.z - c.z;
     if (Math.abs(dx) > hl + 1 || Math.abs(dz) > hl + 1) continue;
     const lf = dx * fx + dz * fz, ll = dx * fz - dz * fx;

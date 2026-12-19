@@ -22,7 +22,7 @@ const LINES = {
   hunch: ['You. Hold it.', 'Something going on here?', 'I am watching you.', 'Put the weapon away.'],
 };
 const last = {}, pool = [], live = [];
-const root = document.createElement('div'); root.id = 'barks'; document.body.insertBefore(root, document.getElementById('bigmap'));
+const root = document.createElement('div'); root.id = 'barks'; document.body.insertBefore(root, document.getElementById('atlas'));
 let globalT = -9;
 export function bark(p, kind, chance = 0.75) {
   const me = G.player; if (!me || G.state === 'title' || p.inCar || p.inside) return;

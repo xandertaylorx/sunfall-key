@@ -21,6 +21,7 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 
 **A living town**
 - An island of about 70 blocks split into districts: Downtown, the Main Strip, Old Town, Palm Heights, Portside, Westside, Southside, the Dockyards, Sunset Beach and the Marina
+- Press **M** to filter the map by activity, zoom in with the wheel, drag to pan, and pin a destination. **ME** centres on you and **FIT** shows the island
 - Landmarks: a lighthouse on a long sand spit, a pier with a big wheel, a rocky cove and an islet you can swim to
 - Traffic follows real routes. Drivers stop at lights, keep their distance, give way before turning left, use indicators and run errands (they park, go inside, then drive off). Each driver is calm, normal or pushy
 - Pedestrians walk to real places such as shops, benches, bus stops and the beach. They wait for the crossing signal and stop to chat
@@ -30,8 +31,11 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 **Driving**
 - Traffic includes rustbuckets, estate wagons, SUVs, V8 coupes, rally hatches, a Tesla Model 3, and a Lamborghini Huracán. Each model has its own acceleration, grip, braking, and durability
 - Look for **R** north of town to find North Head Raceway. Get in any car on the grid to start a three-lap race against five rivals. Drive it yourself or press **V** for race autodrive. The HUD shows your position, race time, and best lap
+- Five two-way stunt ramps are marked **»** on the map. Try Strip launch near the starting point. Line up with the yellow arrows, accelerate over the crest and land at least 6 metres away. Steer in the air to adjust your landing angle
+- Chain jumps, handbrake drifts and close passes while driving manually outside North Head races. Each trick resets a three-second timer. Keep it clean until the timer runs out to bank the cash. A heavy crash or hitting someone costs you the chain
+- Check the pause menu for your best chain and longest jump. Cleared ramps turn green on the map. Hover over one to see your distance record
 - Tyre-slip physics: drift with the handbrake, power oversteer in fast cars, and a light stability assist so you slide instead of spinning out
-- Grip changes with the surface: road, pavement, pier boards, grass and sand
+- Grip changes between road, pavement, pier boards, grass and sand. Rain and punctures increase braking distance
 - Crashes have weight: bodies pitch and roll, panels dent, glass breaks, tyres blow and an off-centre hit spins the other car round
 - Damage: cars smoke, catch fire and explode. Bins, hydrants, phone booths and other street props go flying when you hit them
 - Press **G** to autodrive to a waypoint with traffic lights and turn signals. When wanted, it avoids police and spike strips and compares the time through traffic with shortcuts across lots, grass, and sand. Press **G** without a waypoint during a chase to drive until you lose the cops. **V** activates fast autodrive at any wanted level
@@ -48,6 +52,7 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 - The shotgun loads one shell at a time. Click to interrupt the reload and fire once a shell is ready
 - Grenades show their arc, bounces and predicted detonation point. A red ring warns when you are inside the blast radius
 - Roll past gunfire, use walls as cover, or shoot from a moving car
+- Impacts send people tumbling, bouncing off walls and sliding to a stop. **Extra Gore** adds dismemberment, heavier spray, blood trails and tyre tracks. Turn it down from the title or pause menu
 
 **Places to go and things to buy**
 - 20 kinds of interiors: diners, stores you can rob, gun shops, bars and a club, a casino, a bank vault, a clinic, a motel, the police station and your safehouse
@@ -75,7 +80,7 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 | **K** | Quit the current job |
 | **1–6, mouse wheel, Tab** | Weapons (Tab opens a slow-motion weapon wheel) |
 | **R** | Reload |
-| **M** | Map: click to set a waypoint, right-click to clear it |
+| **M** | Open or close the map · scroll to zoom · drag to pan · click to pin · right-click to clear |
 | **G** | Autodrive to the waypoint, or find an escape route if you're wanted without a waypoint. Press again to cancel |
 | **V** | Toggle fast autodrive, or let the car race the circuit at North Head Raceway |
 | **P** | Auto-park |
@@ -121,6 +126,8 @@ src/engine.js     renderer, pixel camera, post shader, particles
 src/audio.js      synthesised sound effects, engines, voices, radio
 src/world.js      island, roads, buildings, props, water, collision
 src/vehicles.js   car physics, damage, traffic AI
+src/driving.js    ramps, airborne motion, collision and scoring calculations
+src/stunts.js     drift, close pass and jump rewards
 src/autopilot.js  autodrive route planning and driving, auto-park
 src/getaway.js    traffic- and terrain-aware routes for fast driving
 src/circuit-map.js North Head Raceway geometry, markings and surface
@@ -136,7 +143,8 @@ src/police.js     wanted level, patrols, pursuits, helicopter, roadblocks
 src/interiors.js  every building interior and what you can do in it
 src/sea.js        swimming, rip currents, the shark
 src/craft.js      player speedboat and helicopter
-src/hud.js        radar, big map, weapon wheel, HUD
+src/hud.js        radar, map background, weapon wheel, HUD
+src/atlas.js      interactive map, categories and pins
 src/save.js       localStorage saves
 ```
 

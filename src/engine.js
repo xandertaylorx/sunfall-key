@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export { THREE };
 
 export const G = {
-  time: 0, focus: 0, cars: [], peds: [], player: null, playerCar: null, playerCraft: null,
+  time: 0, focus: 0, gore: true, cars: [], peds: [], player: null, playerCar: null, playerCraft: null,
   keys: {}, pressed: {}, mouse: { sx: innerWidth / 2, sy: innerHeight / 2, focus: false, down: false, clicked: false, aim: new THREE.Vector3() },
   tod: 16.4, night: 0, shake: 0, tint: new THREE.Color(1, 1, 1),
   state: 'title', stateT: 0, timeScale: 1, hitstop: 0, slowT: 0, kx: 0, kz: 0, rain: 0, bloomK: 0, hurtT: 0, station: 1, tintMats: [], arrest: 0, fn: {},
@@ -263,7 +263,12 @@ export function updateParticles(dt) {
     if (p.g) {
       const g = gy(p.x, p.z) + 0.03;
       if (p.y < g) {
-        if (p.blood) { decal(p.x, p.z, 0.18 + Math.random() * 0.3, Math.random() < 0.5 ? '#7a0f14' : '#93171b'); p.alive = false; continue; }
+        if (p.blood) {
+          const speed = Math.hypot(p.vx, p.vz);
+          if (G.gore) decal(p.x, p.z, 0.09 + Math.random() * 0.19, Math.random() < 0.5 ? '#7a0f14' : '#93171b',
+            Math.atan2(-p.vz, p.vx), 1 + Math.min(1.7, speed * 0.2));
+          p.alive = false; continue;
+        }
         p.y = g; p.vy *= -p.bounce; p.vx *= 0.6; p.vz *= 0.6;
       }
     }
@@ -289,14 +294,14 @@ scene.add(dMesh);
 let dIdx = 0;
 const dData = [];
 export function decal(x, z, size, color, rot = Math.random() * Math.PI, stretch = 1) {
-  const i = dIdx; dIdx = (dIdx + 1) % DMAX;
+  const id = dIdx++, i = id % DMAX;
   dMesh.count = Math.max(dMesh.count, i + 1);
   const y = (G.fn.groundY ? G.fn.groundY(x, z) : 0) + 0.02 + (i % 13) * 0.0015;
-  dData[i] = { x, y, z, rot, stretch };
+  dData[i] = { id, x, y, z, rot, stretch };
   setDecal(i, size);
   dMesh.setColorAt(i, _c.set(color));
   dMesh.instanceColor.needsUpdate = true;
-  return i;
+  return id;
 }
 function setDecal(i, size) {
   const d = dData[i];
@@ -305,8 +310,10 @@ function setDecal(i, size) {
   dMesh.setMatrixAt(i, _m);
   dMesh.instanceMatrix.needsUpdate = true;
 }
-export function growDecal(i, size, x, z) {
-  if (!dData[i]) return;
+export function growDecal(id, size, x, z) {
+  // A long-lived pool must never resize a tyre mark that reused its slot.
+  const i = id % DMAX;
+  if (dData[i]?.id !== id) return;
   if (x !== undefined) { dData[i].x = x; dData[i].z = z; }
   setDecal(i, size);
 }

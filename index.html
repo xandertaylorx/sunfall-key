@@ -29,6 +29,10 @@
   @keyframes blink{50%{color:#3b3550}}
   /* bottom left: radar with health + armor bars underneath */
   #radar{position:absolute;left:18px;bottom:18px;width:200px}
+  #destination{margin:0 auto 10px;display:flex;align-items:center;gap:8px;width:fit-content;max-width:100%;padding:5px 8px;border-left:4px solid #c86cff;background:#120c1ce6;font-size:14px;white-space:nowrap}
+  #destination[hidden]{display:none}
+  #destination span{overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
+  #destination b{color:#edbcff}
   #minimap{display:block;width:190px;height:190px;border:5px solid var(--ink);border-radius:50%;background:#2a6f97;box-shadow:0 0 0 3px #ffffff40,0 6px 0 var(--ink)}
   #bars{display:flex;gap:6px;margin-top:10px;width:200px}
   .bar{height:12px;background:var(--ink);border:3px solid var(--ink);border-radius:3px;flex:1;position:relative;overflow:hidden}
@@ -38,6 +42,10 @@
   #carhpbar{width:194px;height:8px;background:var(--ink);border:3px solid var(--ink);border-radius:3px;margin-top:6px;display:none}
   #carhp{height:100%;background:#f4a261;width:100%}
   #speed{position:absolute;left:230px;bottom:22px;font-size:34px}
+  #stunt{position:absolute;left:50%;bottom:15%;transform:translateX(-50%) skew(-8deg);padding:6px 14px;background:#120c1ce8;border-left:5px solid #ff547e;font-size:17px;white-space:nowrap}
+  #stunt b{color:var(--sun);font-size:22px;margin-left:14px}
+  #stunt b:empty{margin:0}
+  #stunt i{position:absolute;bottom:-3px;left:0;background:#60f1e1;height:3px}
   #speed small{font-size:16px;color:#ffffffbb}
   #toast{position:absolute;left:50%;top:15%;transform:translateX(-50%);font-size:clamp(13px,1.7vw,20px);max-width:calc(100vw - 480px);min-width:260px;text-align:center;white-space:normal!important;opacity:0;transition:opacity .3s;white-space:nowrap;background:#120c1caa;padding:8px 16px;border-left:6px solid var(--sun);text-shadow:2px 2px 0 var(--ink)}
   #center{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font-size:96px;opacity:0;transition:opacity .6s;color:var(--hot)}
@@ -45,7 +53,29 @@
   #xhair{position:fixed;pointer-events:none;z-index:15}
   body.playing{cursor:none}
   body.paused{cursor:default}
-  #bigmap{position:fixed;inset:0;display:none;z-index:20;cursor:crosshair}
+  #atlas{position:fixed;inset:0;z-index:20;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:clamp(210px,21vw,300px) 1fr;color:#fff;cursor:default;background:#101128}
+  #atlas[hidden]{display:none}
+  #atlas aside{display:flex;flex-direction:column;gap:18px;padding:clamp(14px,3vh,32px) 18px;overflow-y:auto;border-right:3px solid #090b1c}
+  #atlas h2{margin:0;font:900 clamp(26px,3vw,44px)/1 Impact,'Arial Black',sans-serif;color:#ffd457;letter-spacing:-1px;text-shadow:2px 3px #bc3560}
+  #atlas h2 span{color:#ff6980}
+  #atlas small{display:block;color:#8faacc;font:bold 12px monospace;letter-spacing:2px;margin:0 0 8px}
+  #atlas button{background:none;border:0;font:bold 15px 'Courier New',monospace;color:#f3f2ff;cursor:pointer}
+  #filters{display:grid;gap:3px}
+  #filters button{display:flex;align-items:center;gap:12px;padding:clamp(4px,0.95vh,11px) 8px;text-align:left}
+  #filters b{display:grid;place-items:center;width:21px;height:21px;font:900 16px monospace;color:#101128}
+  #filters button:hover,#atlas .tools button:hover{background:#333558}
+  #filters [aria-pressed=true]{background:#2c2d50;box-shadow:inset 3px 0 #ffcc53}
+  #routeInfo{margin-top:auto;border-top:2px solid #343254;padding-top:15px;font:bold 15px/1.55 monospace}
+  #routeInfo span{display:block;color:#ffda66}
+  #atlas .chart{position:relative;min-width:0;min-height:0;overflow:hidden}
+  #bigmap{position:absolute;inset:0;cursor:crosshair;touch-action:none}
+  #atlas .tools{display:flex;gap:3px;position:absolute;top:16px;right:16px}
+  #atlas .tools button{background:#121329;min-width:36px;height:36px;padding:0 10px;box-shadow:0 2px #05091d66}
+  #atlas .tools button:last-child{color:#ffd457}
+  #atlas footer{position:absolute;inset:auto 0 0;background:#101128e8;text-align:center;padding:12px 5px;color:#e6f8ff;font:bold clamp(11px,1.1vw,14px) monospace;pointer-events:none}
+  #atlas footer b{color:#ffd457}
+  @media(max-height:660px){#atlas aside{gap:10px}#filters button{padding:3px 8px}}
+  @media(max-width:720px){#atlas{grid-template-columns:156px 1fr}#atlas aside{padding:12px 6px}#filters button{gap:6px;font-size:12px}#atlas h2{font-size:20px}#atlas .tools{top:5px;right:5px}#atlas .tools button{padding:0 5px}}
   #prompt{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);font-size:18px;white-space:pre}
   #prompt:not(:empty){background:#120c1cbb;padding:6px 14px;border-radius:4px}
   #prompt.craft-controls{width:max-content;max-width:calc(100vw - 32px);white-space:normal;text-align:center;font-size:clamp(12px,1.4vw,17px)}
@@ -91,6 +121,7 @@
   .tpanel{position:absolute;right:clamp(20px,5vw,90px);top:50%;transform:translateY(-50%);width:min(440px,calc(100vw - 48px));max-height:84vh;overflow:auto;box-sizing:border-box;background:#150a26f0;border-top:6px solid var(--sun);padding:20px 24px;font-size:15px;display:none}
   .tpanel.open{display:block} .tpanel h3{margin:0 0 12px;font-size:20px;color:var(--sun)}
   .tpanel dl{display:grid;grid-template-columns:max-content 1fr;gap:7px 16px;margin:0;align-items:center} .tpanel dt{color:var(--sun)} .tpanel dd{margin:0}
+  .vol input[data-gore]{flex:none;width:18px;height:18px;margin:0;cursor:pointer}
   .tpanel .vol{margin:12px 0}
   @media (max-width:820px){.tpanel{right:24px;background:#150a26}}
   @media (prefers-reduced-motion:reduce){#title,#tmenu button,#tmenu button::before{transition:none}}
@@ -102,12 +133,16 @@
   #pause{background:#0b0716cc;display:none;z-index:25;backdrop-filter:blur(2px)}
   #pause h1{font-size:72px;margin:0 0 20px;color:var(--sun)}
   #pausebody{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;justify-content:center;max-width:96vw;max-height:80vh;overflow:auto}
-  @media (max-width:1100px){#pause .keys{display:none}#pause h1{font-size:52px}.panel{min-width:240px}}
+  @media (max-width:1100px){#pause h1{font-size:52px}.panel{min-width:240px}}
   .panel{background:#120c1ccc;border:4px solid var(--ink);padding:16px 22px;min-width:300px;font-size:16px;line-height:1.75}
   .panel h3{margin:0 0 8px;color:var(--sun);font-size:20px}
   .panel .row{display:flex;justify-content:space-between;gap:24px}
   .panel .row span:last-child{color:var(--cash)}
-  .keys{font-size:15px;line-height:1.7}
+  .keys{font-size:clamp(13px,1.1vw,15px);line-height:1.7;flex:1 1 350px;max-width:480px}
+  #statspanel{max-width:350px}
+  #statspanel .row span:last-child{text-align:right;overflow-wrap:anywhere}
+  @media(min-width:1101px){#pausebody{width:96vw;max-width:1350px;flex-wrap:nowrap}#pause .panel{min-width:260px}}
+  @media(max-width:1100px){#pause .keys{display:block;max-width:600px;flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -115,11 +150,13 @@
 <div id="hud" class="px" style="display:none">
   <canvas id="combat" style="position:absolute;inset:0"></canvas>
   <div id="radar">
+    <div id="destination" hidden><span></span><b></b></div>
     <canvas id="minimap" width="180" height="180"></canvas>
     <div id="bars"><div class="bar" id="hpbar"><div id="hp"></div></div><div class="bar" id="armorbar"><div id="armor"></div></div></div>
     <div id="carhpbar"><div id="carhp"></div></div>
   </div>
   <div id="speed"></div>
+  <div id="stunt" hidden><span></span><b></b><i></i></div>
   <div id="topright">
     <div id="clock" class="big">17:00</div>
     <div id="weaponcard"><div id="weapon">FISTS</div><canvas id="wicon" width="48" height="24"></canvas></div>
@@ -141,7 +178,21 @@
   <div id="savetag">● SAVED</div>
   <canvas id="wheel" width="180" height="180"></canvas>
 </div>
-<canvas id="bigmap"></canvas>
+<section id="atlas" hidden aria-label="Island map">
+  <aside>
+    <h2>SUNFALL <span>KEY</span></h2>
+    <div><small>ISLAND GUIDE</small><div id="filters"></div></div>
+    <div id="routeInfo"></div>
+  </aside>
+  <div class="chart">
+    <canvas id="bigmap"></canvas>
+    <nav class="tools">
+      <button data-map="out" aria-label="Zoom out">−</button><button data-map="in" aria-label="Zoom in">+</button>
+      <button data-map="me">ME</button><button data-map="fit">FIT</button><button data-map="close">M ×</button>
+    </nav>
+    <footer><b>CLICK</b> pin · <b>RIGHT CLICK</b> clear · <b>DRAG</b> pan · <b>SCROLL</b> zoom</footer>
+  </div>
+</section>
 <canvas id="xhair" width="100" height="100"></canvas>
 <div id="pause" class="screen px">
   <h1 class="big">PAUSED</h1>
@@ -153,6 +204,7 @@
       <button data-act="new">NEW GAME</button>
       <label class="vol"><span>SOUND</span><input type="range" id="volsfx" data-vol="sfx" min="0" max="100" aria-label="Sound volume"></label>
       <label class="vol"><span>RADIO</span><input type="range" id="volmusic" data-vol="music" min="0" max="100" aria-label="Radio volume"></label>
+      <label class="vol"><input type="checkbox" data-gore checked> EXTRA GORE</label>
       <div class="note" id="pausenote"></div>
     </div>
     <div class="panel" id="statspanel"></div>
@@ -165,11 +217,13 @@
       X surrender · Q radio · K quit a job<br>
       B buy a business / collect its money<br>
       SPACE roll / handbrake · H horn<br>
-      BOAT: W/S throttle · A/D steer · SPACE brake<br>
-      HELI: W/S fly · A/D turn · SPACE climb · SHIFT descend<br>
+      Chain jumps, drifts and close calls for cash<br>
+      BOAT · W/S throttle · A/D steer · SPACE brake<br>
+      HELI · WASD fly · SPACE up · SHIFT down<br>
       CLICK shoot / punch · RIGHT CLICK focus<br>
       1-6 / WHEEL / TAB weapons · R reload<br>
-      M map + waypoint · G autodrive / getaway · V fast autodrive<br>
+      M map · drag / zoom / pin<br>
+      G autodrive / getaway · V fast autodrive<br>
       P auto-park · F garage · T skip 2h<br>
       ESC pause
     </div>
@@ -197,7 +251,7 @@
       <dt>SPACE</dt><dd>Roll while moving or use the handbrake</dd>
       <dt>BOAT</dt><dd>W/S throttle and reverse · A/D steer · Space brake</dd>
       <dt>HELICOPTER</dt><dd>W/S fly · A/D turn · Space climb · Shift descend</dd>
-      <dt>M</dt><dd>Map, click it to set a waypoint</dd>
+      <dt>M</dt><dd>Map, scroll to zoom, click to pin</dd>
       <dt>G</dt><dd>Autodrive to your waypoint, or get away from the cops</dd>
       <dt>V</dt><dd>Fast autodrive, or race autodrive at North Head Raceway</dd>
       <dt>P</dt><dd>Auto-park</dd>
@@ -210,6 +264,7 @@
     <h3>SETTINGS</h3>
     <label class="vol"><span>SOUND</span><input type="range" data-vol="sfx" min="0" max="100" aria-label="Sound volume"></label>
     <label class="vol"><span>RADIO</span><input type="range" data-vol="music" min="0" max="100" aria-label="Radio volume"></label>
+    <label class="vol"><input type="checkbox" data-gore checked> EXTRA GORE</label>
     <div>Progress saves in this browser.</div>
   </section>
   <div id="thint">UP / DOWN choose &nbsp; ENTER select</div>

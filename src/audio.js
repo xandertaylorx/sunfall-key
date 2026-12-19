@@ -283,8 +283,8 @@ export function updateAudio(dt, w) {
     const speed = c.T.electric ? 0.45 + v / top * 3.4 : (0.55 + eng.rpm * (kind === 'engSport' ? 2.7 : 2.0)) * sick;
     for (const k in LP.eng) LP.eng[k].set(k === kind ? level : 0, speed, 260 + eng.rpm * 1500 + eng.load * 2300);
     const grind = c.surf === 'sand' || c.surf === 'grass';
-    LP.skid.set(grind ? 0 : clamp(((c.slip || 0) - 2.2) / 9, 0, 1) * 0.34 + spin * 0.12, 0.82 + clamp(v / 55, 0, 0.4));
-    LP.road.set(clamp(v / 45, 0, 1) * (grind ? 0.5 : 0.24), 0.7 + v / 50); LP.wind.set(clamp((v - 14) / 40, 0, 1) * 0.16, 0.8 + v / 80);
+    LP.skid.set(grind || c.hop > 0 ? 0 : clamp(((c.slip || 0) - 2.2) / 9, 0, 1) * 0.34 + spin * 0.12, 0.82 + clamp(v / 55, 0, 0.4));
+    LP.road.set(c.hop > 0 ? 0 : clamp(v / 45, 0, 1) * (grind ? 0.5 : 0.24), 0.7 + v / 50); LP.wind.set(clamp((v - 14) / 40, 0, 1) * 0.16, 0.8 + v / 80);
   } else { for (const k in LP.eng) LP.eng[k].set(0); LP.skid.set(0); LP.road.set(0); LP.wind.set(0); eng.gear = 1; eng.rpm = 0.2; }
   // the four closest engines that aren't yours, with a little doppler
   const near = on && !G.interior ? G.cars.filter((o) => o !== c && o.driver && !o.wreck && Math.abs(o.x - me.x) < 34 && Math.abs(o.z - me.z) < 34).map((o) => [Math.hypot(o.x - me.x, o.z - me.z), o]).sort((a, b) => a[0] - b[0]) : [];

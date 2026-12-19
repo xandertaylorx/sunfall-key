@@ -4,11 +4,13 @@ import { pilotOn, pilotOff, pilotDrive, pilotPath, planPark, drivePark } from '.
 import { updateAudio, setVolume, vol, STATIONS } from './audio.js';
 import { bark, bubble, updateBarks } from './barks.js';
 import { updateJobs, jobPrompt, bizPrompt, failJob, jobEvent, jobActive, storyInfo } from './jobs.js';
-import { W, buildWorld, pointInBuilding, setNight, updateWorld, neighbor, roadRoute, nearestNode, groundY, shoreDist } from './world.js';
+import { W, buildWorld, pointInBuilding, setNight, updateWorld, neighbor, roadRoute, nearestNode, lineOfSight, groundY, shoreDist } from './world.js';
 import { Car, TYPES, randomType, aiInit, placeOnEdge, aiDrive, leaveSpot, laneAt, updateDebris, removeCar, HEAD_MAT } from './vehicles.js';
 import { Ped, WEAPONS, shoot, punch, panicAt, spawnPedNear, drawPeople, throwGrenade, updateGrenades } from './people.js';
 import { wanted, crime, crimeAt, clearWanted, updatePolice, copThink, roadblock, resetPolice, spawnRaid } from './police.js';
 import { makeOutfit, copOutfit, playerOutfit, begin as beginChars, end as endChars, updateGibs, drawGibs } from './chars.js';
+import { updateStunts } from './stunts.js';
+import { ramps } from './driving.js';
 import { gunSpread } from './ballistics.js';
 import { sight, muzzleHeight, updateRounds } from './gunfire.js';
 import { trigger, ROLL_COOLDOWN } from './handling.js';
@@ -233,21 +235,20 @@ addEventListener('resize', () => { if (HUD.mapOpen) HUD.drawBigMap(); });
 addEventListener('keyup', (e) => { G.keys[e.code] = false; if (e.code === 'Tab') closeWheel(); });
 addEventListener('blur', () => { closeWheel(); clearInput(); });
 addEventListener('mousemove', (e) => { G.mouse.sx = e.clientX; G.mouse.sy = e.clientY; });
-addEventListener('mousedown', (e) => {
-  if (HUD.mapOpen) {
-    if (e.button === 0) {
-      G.waypoint = HUD.bigMapToWorld(e.clientX, e.clientY);
-      if (G.autodrive === 'escape') G.autodrive = 'auto';
-      sfx('star');
-    } else {
-      G.waypoint = null;
-      if (G.autodrive && G.autodrive !== 'fast') {
-        if (wanted.stars) G.autodrive = 'escape';
-        else stopAuto();
-      }
-    }
-    updateGps(); HUD.drawBigMap(); return;
+G.fn.mapClose = () => { HUD.showBigMap(false); clearInput(); };
+G.fn.mapPin = (point) => {
+  G.waypoint = point;
+  if (point) {
+    if (G.autodrive === 'escape') G.autodrive = 'auto';
+    sfx('star');
+  } else if (G.autodrive && G.autodrive !== 'fast') {
+    if (wanted.stars) G.autodrive = 'escape';
+    else stopAuto();
   }
+  updateGps();
+};
+addEventListener('mousedown', (e) => {
+  if (HUD.mapOpen) return;
   if (G.state !== 'play' || HUD.isPaused() || wheelOpen) return;
   G.mouse.sx = e.clientX; G.mouse.sy = e.clientY;
   if (e.button === 2) G.mouse.focus = true;
@@ -324,7 +325,7 @@ function statsHtml() {
   const st = G.stats, mins = Math.floor(st.playT / 60);
   const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
   const guns = WEAPONS.filter((w, i) => i && G.owned[i]).map((w) => w.name).join(', ') || 'none';
-  return `<h3>STATS</h3>${row('Cash', '$' + G.cash)}${row('Earned', '$' + st.earned)}${row('Spent', '$' + st.spent)}${row('Story', `${storyInfo().n} / ${storyInfo().of}`)}${row('Jobs done', G.prog.done)}${row('Businesses', Object.keys(G.prog.biz).join(', ') || 'none')}${row('Cars sold', st.carsSold)}${row('Highest wanted', '★'.repeat(st.stars) || '-')}${row('Guns', guns)}${row('Cars owned', G.myCars.map((c) => c.type).join(', ') || 'none')}${row('Time played', mins + ' min')}`;
+  return `<h3>STATS</h3>${row('Cash', '$' + G.cash)}${row('Earned', '$' + st.earned)}${row('Spent', '$' + st.spent)}${row('Story', `${storyInfo().n} / ${storyInfo().of}`)}${row('Jobs done', G.prog.done)}${row('Businesses', Object.keys(G.prog.biz).join(', ') || 'none')}${row('Cars sold', st.carsSold)}${row('Stunt ramps', Object.keys(st.jumps || {}).length + ' / ' + ramps.length)}${row('Longest jump', Math.max(0, ...Object.values(st.jumps || {})) + ' m')}${row('Best chain', st.bestChain || 0)}${row('Highest wanted', '★'.repeat(st.stars) || '-')}${row('Guns', guns)}${row('Cars owned', G.myCars.map((c) => c.type).join(', ') || 'none')}${row('Time played', mins + ' min')}`;
 }
 function setPause(on) {
   if (on) closeWheel();
@@ -342,6 +343,16 @@ for (const b of document.querySelectorAll('#pause button')) b.addEventListener('
 });
 const sliders = [...document.querySelectorAll('input[data-vol]')];
 for (const i of sliders) { const k = i.dataset.vol; i.value = vol[k] * 100; i.addEventListener('input', () => { setVolume(k, i.value / 100); for (const o of sliders) if (o.dataset.vol === k) o.value = i.value; }); i.addEventListener('mousedown', (e) => e.stopPropagation()); }
+const goreOptions = document.querySelectorAll('[data-gore]');
+try { G.gore = localStorage.getItem('sunfall-gore') !== 'off'; } catch { /* private mode */ }
+for (const option of goreOptions) {
+  option.checked = G.gore;
+  option.onchange = () => {
+    G.gore = option.checked;
+    for (const o of goreOptions) o.checked = G.gore;
+    try { localStorage.setItem('sunfall-gore', G.gore ? 'on' : 'off'); } catch { /* private mode */ }
+  };
+}
 let autosaveT = 90;
 function autosave(dt) {
   G.stats.playT += dt; G.stats.stars = Math.max(G.stats.stars, wanted.stars);
@@ -389,7 +400,7 @@ function enterCar(c) {
 G.fn.afterExit = (c) => { stopAuto(c); if (c.park) cancelPark(c); parkMarker.visible = false; if (c.ai) c.ai.mode = 'abandoned'; };
 function exitCar(instant) {
   const c = G.playerCar, p = G.player; if (!c) return;
-  if (!instant && c.speed > 8) return;
+  if (!instant && (c.speed > 8 || c.hop)) return;
   let pos = sideOf(c, -1);
   if (pointInBuilding(pos.x, pos.z)) pos = sideOf(c, 1);
   p.x = pos.x; p.z = pos.z; p.vx = c.vx * 0.3; p.vz = c.vz * 0.3; p.yaw = c.a;
@@ -472,10 +483,10 @@ function districtOf(b) {
   if (!b) return null;
   const i = b.ci0, j = b.cj0;
   if (j >= 3 && j <= 4) return 'MAIN STRIP';
+  if (b.type === 'park' && i === 2 && j === 1) return 'CENTRAL PARK';
   if (j <= 1 && i <= 2) return 'PORTSIDE';
   if (j <= 2 && i >= 4 && i <= 6) return 'DOWNTOWN';
   if (j <= 2 && i >= 7) return 'PALM HEIGHTS';
-  if (j <= 2 && (i === 2 || i === 3)) return 'CENTRAL PARK';
   if (j <= 2) return 'OLD TOWN';
   if (i >= 8) return 'DOCKYARDS';
   if (i <= 3) return 'WESTSIDE';
@@ -513,10 +524,13 @@ function updateGps() {
     return;
   }
   if (!G.waypoint) { G.gps = []; return; }
-  const pp = playerPos(), wp = G.waypoint;
+  const pp = anchorPos(), wp = G.waypoint;
   if (G.playerCraft) { G.gps = [pp, wp]; return; }
   if (wp.job && !G.autodrive && Math.hypot(pp.x - wp.x, pp.z - wp.z) < 14) { G.gps = []; return; }
-  if (!G.autodrive && Math.hypot(pp.x - wp.x, pp.z - wp.z) < 14) { HUD.toast('Arrived', 2); G.waypoint = null; G.gps = []; return; }
+  if (!HUD.mapOpen && !G.autodrive && Math.hypot(pp.x - wp.x, pp.z - wp.z) < (c ? 8 : 2.5)) { HUD.toast('Arrived', 2); G.waypoint = null; G.gps = []; return; }
+  if (!c && Math.hypot(pp.x - wp.x, pp.z - wp.z) < 50 && lineOfSight(pp.x, pp.z, wp.x, wp.z)) {
+    G.gps = [pp, wp]; return;
+  }
   const pts = roadRoute(nearestNode(pp.x, pp.z), null, nearestNode(wp.x, wp.z));
   G.gps = pts ? [{ x: pp.x, z: pp.z }, ...pts, { x: wp.x, z: wp.z }] : [];
 }
@@ -728,7 +742,7 @@ function playerControl(dt) {
       if (G.pressed.KeyF && pay(100)) { c.hp = c.maxHp; c.fire = 0; c.fixBody(); sfx('buy'); c.mat.color.set(PAINT[(Math.random() * PAINT.length) | 0]); if (wanted.stars > 0 && wanted.stars < 3 && !wanted.seen) { clearWanted(); HUD.toast('Fixed, new paint, and the cops lost track of you', 2.4); } else HUD.toast('Good as new', 1.4); sfx('star'); }
     } else if (c.speed < 16 && !c.spotRef) {
       cand = findPark(c);
-      if (cand) { if (c.speed < 8) G.promptText = 'P  auto-park'; if (G.pressed.KeyP) { startPark(c, cand); parking = updatePark(c, dt); } }
+      if (cand) { if (c.speed < 8) G.promptText = 'P  auto-park'; if (G.pressed.KeyP && !c.hop) { startPark(c, cand); parking = updatePark(c, dt); } }
     }
     if (!c.park) showMarker(cand && c.speed < 8 ? cand : null, c);
     if (!G.promptText && !G.autodrive && !c.park) {
@@ -736,7 +750,7 @@ function playerControl(dt) {
       else if (G.waypoint) G.promptText = 'G  autodrive   V  fast autodrive';
     }
     if (!parking) c.step(dt, input);
-    p.x = c.x; p.z = c.z; p.y = c.y; p.vx = p.vz = 0;
+    p.x = c.x; p.z = c.z; p.y = c.y + c.hop; p.vx = p.vz = 0;
     attacks(dt, p);
     return;
   }
@@ -919,9 +933,10 @@ const STEP = 1 / 60;
 function frame(now) {
   requestAnimationFrame(frame);
   const fdt = clamp((now - lastT) / 1000, 0, 0.1); lastT = now;
+  if (HUD.mapOpen) { updateAudio(fdt, audioWorld()); return; }
   updateAim();
   if (G.state === 'title') { const n = Math.max(1, Math.ceil(fdt / STEP)); for (let i = 0; i < n; i++) tick(fdt / n); decayShake(fdt); }
-  else if (!HUD.mapOpen && !HUD.isPaused()) {
+  else if (!HUD.isPaused()) {
     // variable step split into <=1/60s pieces: no judder on 120Hz screens
     const frozen = Math.min(G.hitstop, fdt);
     G.hitstop -= frozen;
@@ -946,7 +961,11 @@ function draw(fdt) {
   const focus = !c && !title && !calm ? G.focus : 0;
   view.h += (wantH - view.h) * (1 - Math.exp(-fdt * (wantH > view.h ? 1.2 : 0.8)));
   if (G.hurtT > 0) G.hurtT -= fdt;
-  if (c) look.set(clamp(c.vx * 0.42, -15, 15), 0, clamp(c.vz * 0.42, -10, 10));
+  if (c) {
+    // Look through a bend without whipping the view around during a spin.
+    const turn = G.playerCar && !c.hop ? clamp(c.av * 0.15, -0.24, 0.24) : 0;
+    look.set(clamp((c.vx + c.vz * turn) * 0.44, -15, 15), 0, clamp((c.vz - c.vx * turn) * 0.44, -10, 10));
+  }
   else {
     const lead = G.weapon ? 0.18 + focus * 0.15 : 0.08;
     look.set(clamp((G.mouse.aim.x - fx) * lead, -6, 6), 0, clamp((G.mouse.aim.z - fz) * lead, -4.5, 4.5));
@@ -955,7 +974,7 @@ function draw(fdt) {
   else {
     startT = Math.min(1, startT + fdt / 1.6); const k = 1 - Math.exp(-fdt * (1.5 + 4.5 * startT)); // a slow swoop down to the player when the game begins
     camTarget.x += (fx + look.x - camTarget.x) * k;
-    camTarget.y += (altitude * 0.7 - camTarget.y) * k;
+    camTarget.y += (altitude * 0.7 + (c?.jump ? c.hop * 0.45 : 0) - camTarget.y) * k;
     camTarget.z += (fz + look.z - camTarget.z) * k;
   }
   if (G.drunk > 0) { const k2 = Math.min(1, G.drunk / 4) * 1.2; camTarget.x += Math.sin(G.time * 1.3) * k2 * 0.05; camTarget.z += Math.cos(G.time * 0.9) * k2 * 0.05; }
@@ -990,6 +1009,7 @@ function tick(dt) {
     else if (car.driver !== 'player') car.step(dt, pin0);
   }
   Car.collidePairs();
+  updateStunts(dt);
   for (const car of [...G.cars]) { car.update(dt); car.sync(); }
   const piloting = G.state === 'play' && !!G.playerCraft;
   const space = piloting && K('Space'), shift = piloting && (K('ShiftLeft') || K('ShiftRight'));

@@ -26,6 +26,18 @@ function entry(y, slope, top) {
   return slope < 0 ? (top - y) / slope : Infinity;
 }
 
+// Share the vertical interval between sighting and live shots. A round
+// can meet the underside of a car in flight, or pass cleanly underneath.
+function carContact(c, x, y, z, dx, dz, slope, length) {
+  const base = c.y + c.hop, bottom = base - 0.1, top = base + 2.4;
+  const t = y < bottom ? entry(-y, -slope, -bottom) : entry(y, slope, top);
+  if (t > length) return Infinity;
+  const hit = t + rayCar(x + t * dx, z + t * dz, dx, dz, c);
+  if (hit > length) return Infinity;
+  const height = y + slope * hit;
+  return height >= bottom - 1e-6 && height <= top + 1e-6 ? hit : Infinity;
+}
+
 // Resolve the cursor on the projected body, including the camera tilt. An
 // intentional lead into empty space must stay there, even near a crowd.
 export function sight(p, cursor, w) {
@@ -45,14 +57,14 @@ export function sight(p, cursor, w) {
     const slope = (targetY - y) / d;
     if (wallAlong(p.x, p.z, x / d, z / d, y, slope, d)) continue;
     if (G.cars.some(c => c !== p.inCar && Math.abs(c.x - p.x) < d + 4 &&
-      Math.abs(c.z - p.z) < d + 4 && rayCar(p.x, p.z, x / d, z / d, c) < d)) continue;
+      Math.abs(c.z - p.z) < d + 4 && carContact(c, p.x, y, p.z, x / d, z / d, slope, d) < d)) continue;
     score = sc;
     best = { target: q, angle: Math.atan2(x, z), zone, slope };
   }
   // Project visible tyres back down from the aiming plane to axle height.
   if (!best) for (const car of G.cars) {
     if (car === p.inCar || car.wreck || Math.abs(car.x - cursor.x) > 4 || Math.abs(car.z - cursor.z) > 5) continue;
-    const wheelY = car.y + 0.35, z = cursor.z - (y - wheelY) * projection;
+    const wheelY = car.y + car.hop + 0.35, z = cursor.z - (y - wheelY) * projection;
     if (!carImpact(car, cursor.x, z).wheel) continue;
     const dx = cursor.x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
     if (d < 0.5 || d > w.range) continue;
@@ -131,8 +143,7 @@ function trace(b, x, y, z, length) {
   }
   for (const c of G.cars) {
     if (c === shot.car || Math.abs(c.x - x) > length + 4 || Math.abs(c.z - z) > length + 4) continue;
-    const top = c.y + 2.4, t = entry(y, slope, top);
-    if (t <= length) consider('car', c, t + rayCar(x + t * dx, z + t * dz, dx, dz, c), top);
+    consider('car', c, carContact(c, x, y, z, dx, dz, slope, length), c.y + c.hop + 2.4);
   }
   for (const p of G.peds) {
     if (p === shot.sh || p === b.pierced || p.inCar || p.inside || p.dead || p.evading) continue;

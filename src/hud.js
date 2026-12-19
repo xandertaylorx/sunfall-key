@@ -1,5 +1,7 @@
 // HUD: stars, clock, health, minimap, weapon wheel, messages.
 import { G, anchorPos, THREE, camera, view } from './engine.js';
+import { atlas } from './atlas.js';
+import { ramps } from './driving.js';
 import { gunSpread } from './ballistics.js';
 import { trajectory, BLAST_RADIUS } from './grenade.js';
 import { W } from './world.js';
@@ -8,6 +10,7 @@ import { WEAPONS, ROLL_COOLDOWN } from './handling.js';
 import { engineState } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
+const stunt = $('stunt'), destination = $('destination');
 const circuitPanel = $('circuit');
 const el = { armor: $('armor'), armorbar: $('armorbar'), cashdelta: $('cashdelta'), savetag: $('savetag'), stars: $('stars'), clock: $('clock'), hp: $('hp'), carhpbar: $('carhpbar'), carhp: $('carhp'), weapon: $('weapon'), cash: $('cash'), district: $('district'), speed: $('speed'), toast: $('toast'), objective: $('objective'), dialog: $('dialog'), banner: $('banner'), radio: $('radio'), rpm: $('rpm'), center: $('center'), prompt: $('prompt'), arrestbar: $('arrestbar'), arrest: $('arrest'), wheel: $('wheel') };
 const last = {};
@@ -69,15 +72,16 @@ export function center(msg) { el.center.textContent = msg; el.center.style.opaci
 const mm = $('minimap'), mx = mm.getContext('2d');
 const L = W.land, PAD = 40, PX = 1.6; // map pixels per world unit
 const toM = (x, z) => [(x - L.minX + PAD) * PX, (z - L.minZ + PAD) * PX];
-let bg = null;
+let bg = null, base = null;
 function buildBg() {
   bg = document.createElement('canvas');
   bg.width = (L.maxX - L.minX + PAD * 2) * PX; bg.height = (L.maxZ - L.minZ + PAD * 2) * PX;
   const c = bg.getContext('2d');
-  c.fillStyle = '#2b7fb0'; c.fillRect(0, 0, bg.width, bg.height);
+
   // shallows, then sand, following the real coastline
   const poly = (pts, grow, col) => { c.beginPath(); pts.forEach(([x, z], i) => { const [mx2, mz2] = toM(x, z); i ? c.lineTo(mx2, mz2) : c.moveTo(mx2, mz2); }); c.closePath(); c.fillStyle = col; if (grow) { c.lineWidth = grow; c.strokeStyle = col; c.lineJoin = 'round'; c.stroke(); } c.fill(); };
-  for (const pts of [W.coast, W.islet.pts]) poly(pts, 14, '#3f9ac6');
+  for (const pts of [W.coast, W.islet.pts]) poly(pts, 28, '#1b7892');
+  for (const pts of [W.coast, W.islet.pts]) poly(pts, 13, '#48bfc0');
   for (const pts of [W.coast, W.islet.pts]) poly(pts, 0, '#e8d6a0');
   for (const p of W.docks) {
     const [px0, pz0] = toM(p.x0, p.z0), [px1, pz1] = toM(p.x1, p.z1);
@@ -107,20 +111,29 @@ function buildBg() {
   c.beginPath();
   track.pts.forEach((p, i) => { const [x, z] = toM(p.x, p.z); if (i) c.lineTo(x, z); else c.moveTo(x, z); });
   c.closePath(); c.strokeStyle = '#3b3a45'; c.lineWidth = 2 * track.half * PX; c.lineJoin = 'round'; c.stroke();
+  base = document.createElement('canvas');
+  base.width = bg.width; base.height = bg.height;
+  base.getContext('2d').drawImage(bg, 0, 0);
   const icon = (p, t, bgc) => { if (!p) return; const [ix, iz] = toM(p.x, p.z); c.fillStyle = bgc; c.fillRect(ix - 7, iz - 7, 14, 14); c.fillStyle = '#fff'; c.font = 'bold 11px monospace'; c.textAlign = 'center'; c.fillText(t, ix, iz + 4); };
   icon(W.landmarks.police, 'P', '#24457e'); icon(W.landmarks.hospital, '+', '#e63946');
   icon(W.landmarks.lighthouse, '^', '#d62828'); icon(W.landmarks.pier, 'O', '#ff8fab'); icon(W.landmarks.islet, '?', '#2a9d8f');
   icon(W.landmarks.circuit, 'R', '#bc533d');
+  for (const r of ramps) icon(r, '»', '#d34465');
   // services you can walk into
   const SVC = { BOUTIQUE: ['C', '#c9184a'], SURF: ['C', '#c9184a'], GUNS: ['G', '#3a3a44'], BANK: ['$', '#2a9d8f'], CASINO: ['7', '#9d4edd'], BAR: ['B', '#7b2cbf'], CLUB: ['♪', '#f72585'], KARAOKE: ['♪', '#f72585'], AUTO: ['W', '#f77f00'], PHARMACY: ['+', '#2a9d8f'], DINER: ['F', '#e85d04'], TACOS: ['F', '#e85d04'], PIZZA: ['F', '#e85d04'], BURGERS: ['F', '#e85d04'], DONUTS: ['F', '#e85d04'], CAFE: ['F', '#e85d04'], SAFEHOUSE: ['H', '#ffb703'], 'GAS MART': ['S', '#d62828'], MARKET: ['S', '#d62828'], LIQUOR: ['S', '#d62828'] };
   for (const d of W.doors || []) { const v = SVC[d.it.name]; if (v) icon(d, v[0], v[1]); }
 }
 // full-screen map with waypoint
-const big = $('bigmap'), bx = big.getContext('2d');
 export let mapOpen = false;
-let bS = 1, bOX = 0, bOY = 0;
-export function showBigMap(on) { mapOpen = on; big.style.display = on ? 'block' : 'none'; if (on) drawBigMap(); }
-export function bigMapToWorld(sx, sy) { return { x: (sx - bOX) / bS / PX + L.minX - PAD, z: (sy - bOY) / bS / PX + L.minZ - PAD }; }
+export function showBigMap(on) {
+  mapOpen = on;
+  $('atlas').hidden = !on;
+  if (on) {
+    if (!bg) buildBg();
+    atlas.open(base, toM, PX, routeLine, pin);
+  } else atlas.close();
+}
+export function drawBigMap() { atlas.draw(); }
 function routeLine(c, pts, map, w) {
   if (!pts || pts.length < 2) return;
   c.lineJoin = 'round'; c.lineCap = 'round';
@@ -132,33 +145,6 @@ function routeLine(c, pts, map, w) {
 }
 function blip(c, x, z, b, r = 6) { c.fillStyle = '#120c1c'; c.beginPath(); c.arc(x, z, r + 2, 0, 7); c.fill(); c.fillStyle = b.c; c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); if (b.t) { c.fillStyle = '#120c1c'; c.font = `bold ${r * 2}px monospace`; c.textAlign = 'center'; c.fillText(b.t, x, z + r * 0.7); } }
 function pin(c, x, z, r) { c.fillStyle = '#c86cff'; c.strokeStyle = '#120c1c'; c.lineWidth = 2; c.beginPath(); c.arc(x, z - r, r, 0, Math.PI * 2); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.fillRect(x - r * 0.3, z - r * 1.3, r * 0.6, r * 0.6); }
-export function drawBigMap() {
-  if (!bg) buildBg();
-  big.width = innerWidth; big.height = innerHeight;
-  bS = Math.min((innerWidth - 60) / bg.width, (innerHeight - 110) / bg.height);
-  bOX = (innerWidth - bg.width * bS) / 2; bOY = (innerHeight - bg.height * bS) / 2 + 20;
-  bx.fillStyle = '#0d0a14'; bx.fillRect(0, 0, big.width, big.height);
-  bx.imageSmoothingEnabled = false;
-  bx.drawImage(bg, bOX, bOY, bg.width * bS, bg.height * bS);
-  const map = (x, z) => { const [a, b] = toM(x, z); return [bOX + a * bS, bOY + b * bS]; };
-  bx.font = 'bold 13px monospace'; bx.textAlign = 'center';
-  for (const dd of G.districts || []) { const [lx, lz] = map(dd.x, dd.z); bx.fillStyle = '#120c1ccc'; bx.fillText(dd.name, lx + 1, lz + 1); bx.fillStyle = '#ffffff'; bx.fillText(dd.name, lx, lz); }
-  routeLine(bx, G.gps, map, 4);
-  if (G.search) { const [sx, sz] = map(G.search.x, G.search.z); bx.fillStyle = '#ff304033'; bx.strokeStyle = '#ff3040'; bx.lineWidth = 2; bx.beginPath(); bx.arc(sx, sz, G.search.r * PX * bS, 0, 7); bx.fill(); bx.stroke(); }
-  for (const b of G.blips) { const [x, z] = map(b.x, b.z); blip(bx, x, z, b, 8); }
-  if (G.waypoint && !G.waypoint.job) { const [wx, wz] = map(G.waypoint.x, G.waypoint.z); pin(bx, wx, wz, 9); }
-  for (const craft of G.craft) if (craft !== G.playerCraft) craftBlip(bx, ...map(craft.x, craft.z), craft);
-  const pl = anchorPos(), [px, pz] = map(pl.x, pl.z), a = pl.a ?? G.player.yaw;
-  bx.save(); bx.translate(px, pz); bx.rotate(-a + Math.PI);
-  bx.fillStyle = '#fff'; bx.strokeStyle = '#120c1c'; bx.lineWidth = 2;
-  bx.beginPath(); bx.moveTo(0, -10); bx.lineTo(7, 8); bx.lineTo(0, 4); bx.lineTo(-7, 8); bx.closePath(); bx.stroke(); bx.fill(); bx.restore();
-  bx.fillStyle = '#fff'; bx.font = '20px monospace'; bx.textAlign = 'center';
-  bx.fillText('SUNFALL KEY', innerWidth / 2, 34);
-  bx.font = '14px monospace'; bx.fillStyle = '#cfc6e6';
-  bx.fillText('B  speedboat     H+  helicopter     R  raceway', innerWidth / 2, 57);
-  bx.fillText('CLICK set waypoint  ·  RIGHT-CLICK clear  ·  G autodrive  ·  V fast autodrive  ·  M close', innerWidth / 2, innerHeight - 36);
-  bx.fillText('G guns  F food  S store  $ bank  7 casino  W garage  H home  ! story  J job', innerWidth / 2, innerHeight - 18);
-}
 function craftBlip(ctx, x, z, craft) {
   const boat = craft.type === 'speedboat';
   blip(ctx, x, z, { c: boat ? '#63e1df' : '#ffcf63', t: boat ? 'B' : 'H+' }, 8);
@@ -166,16 +152,24 @@ function craftBlip(ctx, x, z, craft) {
 function drawMinimap() {
   if (!bg) buildBg();
   const S = mm.width, R = S / 2;
-  const pl = anchorPos(); const [px, pz] = toM(pl.x, pl.z);
+  const pl = anchorPos(), wp = G.waypoint;
+  destination.hidden = !wp || !!wp.job;
+  if (!destination.hidden) {
+    destination.firstElementChild.textContent = wp.name || 'Waypoint';
+    destination.lastElementChild.textContent = Math.round(Math.hypot(pl.x - wp.x, pl.z - wp.z)) + ' m';
+  }
+  const [px, pz] = toM(pl.x, pl.z);
   mx.save();
   mx.clearRect(0, 0, S, S);
   mx.beginPath(); mx.arc(R, R, R, 0, Math.PI * 2); mx.clip();
-  mx.drawImage(bg, px - R, pz - R, S, S, 0, 0, S, S);
-  const dot = (x, z, col, r = 2) => { const [ax, az] = toM(x, z); const dx = ax - px + R, dz = az - pz + R; if (Math.hypot(dx - R, dz - R) > R - 3) return; mx.fillStyle = col; mx.fillRect(dx - r, dz - r, r * 2, r * 2); };
-  const rmap = (x, z) => { const [ax, az] = toM(x, z); return [ax - px + R, az - pz + R]; };
+  const zoom = 1 + Math.min(0.85, (G.playerCar?.speed || G.playerCraft?.speed || 0) / 48);
+  mx.fillStyle = '#17516d'; mx.fillRect(0, 0, S, S);
+  mx.drawImage(bg, px - R * zoom, pz - R * zoom, S * zoom, S * zoom, 0, 0, S, S);
+  const dot = (x, z, col, r = 2) => { const [ax, az] = toM(x, z); const dx = (ax - px) / zoom + R, dz = (az - pz) / zoom + R; if (Math.hypot(dx - R, dz - R) > R - 3) return; mx.fillStyle = col; mx.fillRect(dx - r, dz - r, r * 2, r * 2); };
+  const rmap = (x, z) => { const [ax, az] = toM(x, z); return [(ax - px) / zoom + R, (az - pz) / zoom + R]; };
   routeLine(mx, G.gps, rmap, 3);
   if (G.circuitGate) blip(mx, ...rmap(G.circuitGate.x, G.circuitGate.z), { c: '#ffd360' }, 5);
-  if (G.search) { const [sx, sz] = rmap(G.search.x, G.search.z); mx.fillStyle = Math.floor(G.time * 3) % 2 ? '#ff304038' : '#3060ff38'; mx.beginPath(); mx.arc(sx, sz, G.search.r * PX, 0, 7); mx.fill(); mx.strokeStyle = '#ff5060'; mx.lineWidth = 2; mx.stroke(); }
+  if (G.search) { const [sx, sz] = rmap(G.search.x, G.search.z); mx.fillStyle = Math.floor(G.time * 3) % 2 ? '#ff304038' : '#3060ff38'; mx.beginPath(); mx.arc(sx, sz, G.search.r * PX / zoom, 0, 7); mx.fill(); mx.strokeStyle = '#ff5060'; mx.lineWidth = 2; mx.stroke(); }
   for (const b of G.blips) { let [x, z] = rmap(b.x, b.z); const d = Math.hypot(x - R, z - R); if (d > R - 11) { if (!b.main) continue; x = R + ((x - R) / d) * (R - 11); z = R + ((z - R) / d) * (R - 11); } blip(mx, x, z, b, 5); }
   if (G.waypoint && !G.waypoint.job) {
     let [wx, wz] = rmap(G.waypoint.x, G.waypoint.z); const d = Math.hypot(wx - R, wz - R);
@@ -312,6 +306,14 @@ export function drawWheel(sel) {
 
 let mmT = 0;
 export function updateHUD(dt) {
+  stunt.hidden = !G.stunt;
+  if (G.stunt) {
+    const { title, value, time, lost } = G.stunt;
+    if (stunt.children[0].textContent !== title) stunt.children[0].textContent = title;
+    if (stunt.children[1].textContent !== value) stunt.children[1].textContent = value;
+    stunt.children[2].style.width = (time || 0) * 100 + '%';
+    stunt.style.color = lost ? '#ff547e' : '#fff';
+  }
   const display = G.circuitHud;
   circuitPanel.hidden = !display;
   if (display) {

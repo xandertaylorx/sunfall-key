@@ -1,6 +1,7 @@
 // The island: irregular road grid with traffic lights, districts, props, sidewalk
 // network for pedestrians, points of interest, parking, and collision lookup.
 import { THREE, scene, toon, BOX, mulberry32, clamp, G, sfx, particle } from './engine.js';
+import { ramps, onRunway, rampHeight, RUN, RISE, HALF } from './driving.js';
 import * as S from './sprites.js';
 import { buildCircuit, circuitSurface } from './circuit-map.js';
 
@@ -147,7 +148,10 @@ export function blockAt(x, z) {
   const b = W.cellBlock[ci][cj];
   return x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ ? b : null;
 }
-export function groundY(x, z) { return blockAt(x, z) ? 0.25 : onPier(x, z) ? 0.45 : 0; }
+export function groundY(x, z) {
+  const r = onRunway(x, z);
+  return r ? rampHeight(r, x, z) : blockAt(x, z) ? 0.25 : onPier(x, z) ? 0.45 : 0;
+}
 // land mask lookups (filled in by shoreField)
 export function isLand(x, z) {
   const M = W.mask; if (!M) return true;
@@ -1058,6 +1062,7 @@ function buildSpots() {
     for (const [a, b2] of [[n, m], [m, n]]) {
       const Dx = Math.sign(b2.x - a.x), Dz = Math.sign(b2.z - a.z), rx = -Dz, rz = Dx;
       for (let t = H + 12; t < len - H - 10; t += 7) {
+        if (onRunway(a.x + Dx * t + rx * W.PARK, a.z + Dz * t + rz * W.PARK, 40)) continue;
         W.spots.push({ x: a.x + Dx * t + rx * W.PARK, z: a.z + Dz * t + rz * W.PARK, a: Math.atan2(Dx, Dz), from: a, to: b2, along: t, car: null, poi: null });
         // painted bay: a line at each end of the spot and a short curb-side tick
         for (const e of [-3.5, 3.5]) {
@@ -1097,6 +1102,31 @@ export function updateWorld(dt) {
   for (const b of W.boats || []) { b.m.position.y = b.y + Math.sin(G.time * 1.3 + b.ph) * 0.12; b.m.rotation.z = Math.sin(G.time * 0.9 + b.ph) * 0.04; }
 }
 
+// Painted steel launch ramps, with approach stripes facing both directions.
+function buildRamps() {
+  const slope = Math.atan2(RISE, RUN), length = Math.hypot(RISE, RUN);
+  for (const r of ramps) for (const dir of [-1, 1]) {
+    const yaw = (r.axis === 'x' ? Math.PI / 2 : 0) + (dir < 0 ? Math.PI : 0);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    function beam(side, along, w, h, depth, colour, lift = 0) {
+      const y = RISE * (1 - along / RUN) + lift;
+      PROPS.push([r.x - fx * along + fz * side, y, r.z - fz * along - fx * side, w, h, depth, colour, yaw, -slope]);
+    }
+    beam(0, RUN / 2, 2 * HALF, 0.18, length, '#283043', -0.05);
+    for (const side of [-1, 1]) {
+      beam(side * (HALF - 0.12), RUN / 2, 0.24, 0.12, length, '#ff6443', 0.04);
+      for (let j = 0; j < 3; j++) {
+        for (let i = 0; i < 6; i++) beam(side * (i + 0.5) * 0.2, 0.55 + j * 1.55 + i * 0.12, 0.21, 0.04, 0.48, '#ffe35b', 0.06);
+        flat(r.x - fx * (RUN + 2 + j * 1.6) + fz * side, r.z - fz * (RUN + 2 + j * 1.6) - fx * side, 0.55, 0.7, '#ffe35b', 0.048, yaw);
+      }
+    }
+    for (let k = 0; k < 10; k++) {
+      const d = (k + 0.5) * RUN / 10, h = RISE * (1 - d / RUN);
+      PROPS.push([r.x - fx * d, h / 2 - 0.08, r.z - fz * d, HALF * 2 - 0.1, h, RUN / 10, '#343345', yaw, 0]);
+    }
+  }
+}
+
 // ---------- build ----------
 export function buildWorld() {
   buildCoast();
@@ -1126,6 +1156,7 @@ export function buildWorld() {
   }
   buildWalkGraph();
   buildSpots();
+  buildRamps();
   propMesh = finishInstanced(PROPS, BOX, toon('#ffffff'), true);
   finishInstanced(ROOFS, new THREE.ConeGeometry(1, 1, 4, 1), toon('#ffffff', { flatShading: true }), true);
   headMesh = finishInstanced(LAMPHEADS, BOX, headMat, false);
