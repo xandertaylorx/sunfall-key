@@ -43,7 +43,11 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 - In a chase one car goes for your back wheel while others box you in or cut you off. Higher levels bring spike strips, roadblocks, a helicopter with a searchlight and SWAT
 - On foot, officers warn you, use a taser, take cover and flank. You can also give yourself up for a smaller fine
 - Pistol, SMG, shotgun, rifle and grenades, and a three-hit punch combo
-- Guns with magazines, reloads, recoil, light aim assist and drive-by shooting, plus ragdolls and lost limbs
+- Bullets travel through the world. Lead moving targets, aim at a head or leg, or shoot out a tyre. A rifle round can pass through one person at half damage
+- Hold the right mouse button to steady your aim. The crosshair tightens and turns gold when you line up a headshot. A red arrow points towards incoming damage
+- The shotgun loads one shell at a time. Click to interrupt the reload and fire once a shell is ready
+- Grenades show their arc, bounces and predicted detonation point. A red ring warns when you are inside the blast radius
+- Roll past gunfire, use walls as cover, or shoot from a moving car
 
 **Places to go and things to buy**
 - 20 kinds of interiors: diners, stores you can rob, gun shops, bars and a club, a casino, a bank vault, a clinic, a motel, the police station and your safehouse
@@ -61,9 +65,10 @@ No install and no build step. It runs in any modern desktop browser with a keybo
 | **W A S D** | Walk / drive |
 | **Shift** | Sprint |
 | **E** | Get in, steal or exit a car · enter doors · use things inside · answer a payphone · rob someone with their hands up |
-| **Space** | Handbrake |
+| **Space** | Roll in your movement direction on foot · handbrake in a car |
 | **H** | Horn · sell a car at an AUTO garage |
-| **Mouse / Click** | Aim / shoot or punch |
+| **Mouse / Left click** | Aim / shoot or punch |
+| **Hold right click** | Steady your gun on foot and slow to a strafe |
 | **X** | Surrender to the police (on foot) |
 | **Q** | Change radio station |
 | **B** | Buy a business / collect its money (at its door) |
@@ -99,6 +104,8 @@ python3 serve.py        # http://localhost:8123 (no-cache dev server)
 
 Any static server works too, for example `npx serve` or `python3 -m http.server`.
 
+Run `npm test` with Node.js 18 or newer to check shooting geometry, fire rates, spread, reloads and input timing.
+
 ## How it's made
 
 - **Three.js** (bundled in `vendor/`, no npm needed), with an orthographic camera tilted over the scene. Everything is real 3D made from boxes, so lighting, shadows and headlights all work.
@@ -118,7 +125,11 @@ src/autopilot.js  autodrive route planning and driving, auto-park
 src/getaway.js    traffic- and terrain-aware routes for fast driving
 src/circuit-map.js North Head Raceway geometry, markings and surface
 src/circuit-race.js grid, opponents, lap timing and race controls
-src/people.js     pedestrians, combat, ragdolls, explosions
+src/people.js     pedestrians, melee, ragdolls, explosions
+src/handling.js   weapons, trigger timing and reloads
+src/ballistics.js ray intersections, spread, falloff and vehicle hit zones
+src/gunfire.js    aiming, bullet flight, impacts and hit feedback
+src/grenade.js    grenade physics and throw preview
 src/barks.js      speech bubbles
 src/jobs.js       story, freelance jobs, businesses
 src/police.js     wanted level, patrols, pursuits, helicopter, roadblocks

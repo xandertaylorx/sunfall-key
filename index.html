@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="web/assets/sun.svg">
 <title>Sunfall Key</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -112,6 +113,7 @@
 <body>
 <div id="game"></div>
 <div id="hud" class="px" style="display:none">
+  <canvas id="combat" style="position:absolute;inset:0"></canvas>
   <div id="radar">
     <canvas id="minimap" width="180" height="180"></canvas>
     <div id="bars"><div class="bar" id="hpbar"><div id="hp"></div></div><div class="bar" id="armorbar"><div id="armor"></div></div></div>
@@ -140,7 +142,7 @@
   <canvas id="wheel" width="180" height="180"></canvas>
 </div>
 <canvas id="bigmap"></canvas>
-<canvas id="xhair" width="64" height="64"></canvas>
+<canvas id="xhair" width="100" height="100"></canvas>
 <div id="pause" class="screen px">
   <h1 class="big">PAUSED</h1>
   <div id="pausebody">
@@ -162,10 +164,10 @@
       E rob someone with their hands up<br>
       X surrender · Q radio · K quit a job<br>
       B buy a business / collect its money<br>
-      SPACE handbrake · H horn<br>
+      SPACE roll / handbrake · H horn<br>
       BOAT: W/S throttle · A/D steer · SPACE brake<br>
       HELI: W/S fly · A/D turn · SPACE climb · SHIFT descend<br>
-      MOUSE aim · CLICK shoot / punch<br>
+      CLICK shoot / punch · RIGHT CLICK focus<br>
       1-6 / WHEEL / TAB weapons · R reload<br>
       M map + waypoint · G autodrive / getaway · V fast autodrive<br>
       P auto-park · F garage · T skip 2h<br>
@@ -189,10 +191,10 @@
       <dt>W A S D</dt><dd>Walk or drive</dd>
       <dt>SHIFT</dt><dd>Sprint</dd>
       <dt>E</dt><dd>Get in a car, open a door, answer a phone</dd>
-      <dt>MOUSE</dt><dd>Aim, click to shoot or punch</dd>
+      <dt>MOUSE</dt><dd>Click to shoot or punch, hold right to focus</dd>
       <dt>1-6 / TAB</dt><dd>Choose a weapon</dd>
       <dt>R</dt><dd>Reload</dd>
-      <dt>SPACE</dt><dd>Handbrake</dd>
+      <dt>SPACE</dt><dd>Roll while moving or use the handbrake</dd>
       <dt>BOAT</dt><dd>W/S throttle and reverse · A/D steer · Space brake</dd>
       <dt>HELICOPTER</dt><dd>W/S fly · A/D turn · Space climb · Shift descend</dd>
       <dt>M</dt><dd>Map, click it to set a waypoint</dd>

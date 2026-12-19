@@ -364,8 +364,9 @@ export function nearAABBs(x, z, r) {
   }
   return out;
 }
-export function circleVsWorld(p, r, cb, smash) {
+export function circleVsWorld(p, r, cb, smash, bottom = -Infinity) {
   for (const b of nearAABBs(p.x, p.z, r)) {
+    if (b.h <= bottom) continue;
     if (b.breakable && smash && smash.speed > 3) {
       const cx = clamp(p.x, b.minX, b.maxX), cz = clamp(p.z, b.minZ, b.maxZ);
       if ((p.x - cx) ** 2 + (p.z - cz) ** 2 < r * r) { smashProp(b, smash.vx, smash.vz); if (smash.hit) smash.hit(); continue; }

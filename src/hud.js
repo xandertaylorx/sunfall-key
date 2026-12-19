@@ -1,8 +1,10 @@
 // HUD: stars, clock, health, minimap, weapon wheel, messages.
-import { G, anchorPos } from './engine.js';
+import { G, anchorPos, THREE, camera, view } from './engine.js';
+import { gunSpread } from './ballistics.js';
+import { trajectory, BLAST_RADIUS } from './grenade.js';
 import { W } from './world.js';
 import { wanted } from './police.js';
-import { WEAPONS } from './people.js';
+import { WEAPONS, ROLL_COOLDOWN } from './handling.js';
 import { engineState } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -197,6 +199,53 @@ function drawMinimap() {
   if (wanted.stars > 0) { mx.strokeStyle = Math.floor(G.time * 4) % 2 ? '#ff3040' : '#3060ff'; mx.lineWidth = 4; mx.beginPath(); mx.arc(R, R, R - 2, 0, Math.PI * 2); mx.stroke(); }
 }
 
+// World-space feedback uses the same subpixel offset as the game canvas.
+const overlay = $('combat'), ctx = overlay.getContext('2d'), point = new THREE.Vector3();
+function screen(x, y, z) {
+  point.set(x, y, z).project(camera);
+  return [((1 + point.x) * view.lowW / 2 - 1 - view.ox) * view.css,
+    ((1 - point.y) * view.lowH / 2 - 1 + view.oy) * view.css];
+}
+function combatFeedback(dt, active) {
+  const p = G.player, incoming = G.incoming;
+  const preview = active && WEAPONS[G.weapon].thrown && !p.inCar && !p.swim && !p.evading && !p.rag && (G.mag[G.weapon] || G.ammo[G.weapon]);
+  const rolling = !p.inCar && p.rollReady > G.time;
+  if (incoming && !pauseOn && !mapOpen && (incoming.t -= dt) <= 0) G.incoming = null;
+  if (!active || !(preview || rolling || incoming?.t > 0)) { overlay.hidden = true; return; }
+  overlay.hidden = false;
+  if (overlay.width !== innerWidth || overlay.height !== innerHeight) {
+    overlay.width = innerWidth; overlay.height = innerHeight;
+  }
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  const [x, y] = screen(p.x, p.y + 1.1, p.z);
+  if (preview) {
+    const dots = trajectory(p, G.mouse.aim.x, G.mouse.aim.z);
+    const end = dots[dots.length - 1], [ex, ey] = screen(end.x, end.y, end.z);
+    const danger = Math.hypot(end.x - p.x, end.z - p.z) < BLAST_RADIUS;
+    const color = danger ? '#ff4862' : '#ffd23f';
+    for (const dot of dots) {
+      const [u, v] = screen(dot.x, dot.y, dot.z), r = dot.bounce ? 4 : 2;
+      ctx.fillStyle = '#120c1caa'; ctx.fillRect(u - r - 1, v - r - 1, 2 * r + 2, 2 * r + 2);
+      ctx.fillStyle = dot.bounce ? color : '#fff'; ctx.fillRect(u - r, v - r, r * 2, r * 2);
+    }
+    ctx.beginPath(); ctx.ellipse(ex, ey, 15, 12, 0, 0, 2 * Math.PI);
+    ctx.strokeStyle = '#120c1c'; ctx.lineWidth = 6; ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.stroke();
+  }
+  if (rolling) {
+    ctx.fillStyle = '#120c1c'; ctx.fillRect(x - 17, y + 33, 34, 6);
+    ctx.fillStyle = '#7efaff'; ctx.fillRect(x - 15, y + 35, 30 * (1 - (p.rollReady - G.time) / ROLL_COOLDOWN), 2);
+  }
+  if (incoming?.t > 0) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(Math.atan2((incoming.z - p.z) * 0.812, incoming.x - p.x));
+    ctx.globalAlpha = Math.min(1, incoming.t * 3);
+    ctx.beginPath(); ctx.moveTo(74, 0); ctx.lineTo(57, -15); ctx.lineTo(62, 0); ctx.lineTo(57, 15); ctx.closePath();
+    ctx.strokeStyle = '#120c1c'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.fillStyle = '#ff3d58'; ctx.fill(); ctx.restore();
+  }
+}
+
 // crosshair that opens up with spread and movement, plus hit markers
 const xh = $('xhair'), xc = xh.getContext('2d');
 let open = 0;
@@ -204,18 +253,21 @@ function drawCrosshair(dt) {
   const S = xh.width, C = S / 2;
   xh.style.left = G.mouse.sx - C + 'px'; xh.style.top = G.mouse.sy - C + 'px';
   xc.clearRect(0, 0, S, S);
-  if (G.state !== 'play' || mapOpen || G.playerCraft) return;
-  const w = WEAPONS[G.weapon], p = G.player;
-  const mv = G.playerCar ? 1.6 : Math.min(1, Math.hypot(p.vx, p.vz) / 8);
-  const want = 5 + (w.spread ? w.spread * 90 : 0) * (1 + mv) + (G.bloom || 0) * 110;
-  open += (want - open) * Math.min(1, dt * 12);
-  const ln = 6, col = G.reloadT > 0 ? '#ffd23f' : G.aimHot ? '#ff5a5a' : '#ffffff';
+  const active = G.state === 'play' && !mapOpen && !pauseOn && !G.playerCraft && el.wheel.style.display !== 'block';
+  combatFeedback(dt, active);
+  if (!active) return;
+  const w = WEAPONS[G.weapon], p = G.player, c = G.playerCar;
+  const spread = gunSpread(w, G.bloom, c ? c.speed : Math.hypot(p.vx, p.vz), !!c, G.focus);
+  const want = Math.min(34, 5 - G.focus * 2 + spread * 135);
+  open += (want - open) * (1 - Math.exp(-dt * (want > open ? 42 : 21)));
+  const ln = 6, col = G.reloadT > 0 || G.headAim ? '#ffd23f' : G.aimHot ? '#ff5a5a' : G.focus > 0.7 ? '#7efaff' : '#ffffff';
   for (const [col2, lw] of [['#120c1c', 4], [col, 2]]) {
     xc.strokeStyle = col2; xc.lineWidth = lw; xc.beginPath();
     xc.moveTo(C - open - ln, C); xc.lineTo(C - open, C); xc.moveTo(C + open, C); xc.lineTo(C + open + ln, C);
     xc.moveTo(C, C - open - ln); xc.lineTo(C, C - open); xc.moveTo(C, C + open); xc.lineTo(C, C + open + ln);
     xc.stroke();
   }
+  xc.fillStyle = '#120c1c'; xc.fillRect(C - 2, C - 2, 4, 4);
   xc.fillStyle = col; xc.fillRect(C - 1, C - 1, 2, 2);
   if (G.reloadT > 0 && w.reload) {
     xc.strokeStyle = '#ffd23f'; xc.lineWidth = 3; xc.beginPath(); xc.arc(C, C, open + ln + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - G.reloadT / w.reload)); xc.stroke();
@@ -223,11 +275,15 @@ function drawCrosshair(dt) {
   const hm = G.hitMark;
   if (hm && hm.t > 0) {
     hm.t -= dt;
-    const r0 = 7, r1 = hm.kill ? 15 : 12;
-    xc.strokeStyle = hm.kill ? '#ff3b3b' : hm.car ? '#bbbbbb' : '#ffffff'; xc.lineWidth = hm.head ? 3 : 2;
+    const pop = Math.max(0, hm.t - (hm.kill ? 0.19 : 0.07)) * 36;
+    const r0 = 6 + pop, r1 = (hm.kill ? 15 : 12) + pop;
+    xc.save(); xc.globalAlpha = Math.min(1, hm.t * 12);
+    xc.strokeStyle = hm.head ? '#ffd23f' : hm.kill ? '#ff3b3b' : hm.car ? '#bbbbbb' : '#ffffff'; xc.lineWidth = hm.head ? 3 : 2;
     xc.beginPath();
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { xc.moveTo(C + sx * r0, C + sz * r0); xc.lineTo(C + sx * r1, C + sz * r1); }
-    xc.stroke();
+    const color = xc.strokeStyle;
+    xc.strokeStyle = '#120c1c'; xc.lineWidth += 2; xc.stroke();
+    xc.strokeStyle = color; xc.lineWidth -= 2; xc.stroke(); xc.restore();
   }
 }
 
@@ -285,7 +341,7 @@ export function updateHUD(dt) {
   $('weaponcard').style.display = craft ? 'none' : '';
   el.prompt.classList.toggle('craft-controls', !!craft);
   const w = WEAPONS[G.weapon];
-  set('weapon', 'html', G.weapon ? `${w.name}<br><span class="ammo">${G.reloadT > 0 ? 'RELOAD' : G.mag[G.weapon] + '<span style="color:#fff;font-size:15px"> / ' + G.ammo[G.weapon] + '</span>'}</span>` : w.name);
+  set('weapon', 'html', G.weapon ? `${w.name}<br><span class="ammo">${G.reloadT > 0 && !w.shellLoad ? 'RELOAD' : G.mag[G.weapon] + '<span style="color:#fff;font-size:15px"> / ' + G.ammo[G.weapon] + '</span>'}</span>` : w.name);
   drawIcon(G.weapon);
   drawCrosshair(dt);
   set('cash', 'html', '$' + String(G.cash).padStart(7, '0').replace(/^0+(?=\d)/, (z) => '<span style="opacity:.35">' + z + '</span>'));

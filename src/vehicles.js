@@ -123,7 +123,7 @@ export class Car {
     void s;
     grp.add(paint, trim); this.paintM = paint; this.trimM = trim; this.dents = null;
     this.ghost = new THREE.Mesh(g.pg, GHOST); this.ghost.visible = false; this.ghost.renderOrder = 10; grp.add(this.ghost);
-    grp.rotation.order = 'YXZ'; this.roll = this.pitch = this.rollV = this.pitchV = 0; this.flats = 0; this.burnT = 0; this.wheelspin = 0;
+    grp.rotation.order = 'YXZ'; this.roll = this.pitch = this.rollV = this.pitchV = 0; this.flats = 0; this.shotTyres = 0; this.burnT = 0; this.wheelspin = 0;
     this.parts = [];
     for (const sz of [1, -1]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(this.T.w + 0.06, 0.26, 0.32), BUMPER_MAT);
@@ -384,7 +384,7 @@ export class Car {
       pos.needsUpdate = true;
     });
   }
-  fixBody() { if (this.dents) [this.paintM, this.trimM].forEach((m, gi) => { m.geometry.attributes.position.array.set(this.dents[gi]); m.geometry.attributes.position.needsUpdate = true; }); this.flats = 0; this.glassOut = false; }
+  fixBody() { if (this.dents) [this.paintM, this.trimM].forEach((m, gi) => { m.geometry.attributes.position.array.set(this.dents[gi]); m.geometry.attributes.position.needsUpdate = true; }); this.flats = 0; this.shotTyres = 0; this.glassOut = false; }
   popTyre() {
     if (this.flats >= 2 || this.wreck) return;
     this.flats++; sfx('impact', this.x, this.z, 2.2, 0.7); this.av += (Math.random() < 0.5 ? -1 : 1) * Math.min(2.2, this.speed * 0.08);

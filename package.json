@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "A tiny top-down crime sandbox that runs in your browser (Three.js)",
   "scripts": {
-    "start": "python3 serve.py"
+    "start": "python3 serve.py",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",

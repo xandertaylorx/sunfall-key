@@ -1,14 +1,17 @@
 // Glue: input, player control, population around the player, day/night, main loop.
-import { THREE, G, renderer, scene, camera, resize, updateCamera, view, VIEW_H, render, decayShake, updateParticles, updateTracers, updateFlash, updateRings, particle, sun, hemi, placeSun, initAudio, sfx, say, hitstop, clamp, lerp, pick, playerPos } from './engine.js';
+import { THREE, G, renderer, scene, camera, resize, updateCamera, view, VIEW_H, render, decayShake, updateParticles, updateTracers, updateFlash, updateRings, particle, sun, hemi, placeSun, initAudio, sfx, say, clamp, lerp, pick, playerPos } from './engine.js';
 import { pilotOn, pilotOff, pilotDrive, pilotPath, planPark, drivePark } from './autopilot.js';
 import { updateAudio, setVolume, vol, STATIONS } from './audio.js';
 import { bark, bubble, updateBarks } from './barks.js';
 import { updateJobs, jobPrompt, bizPrompt, failJob, jobEvent, jobActive, storyInfo } from './jobs.js';
-import { W, buildWorld, pointInBuilding, setNight, updateWorld, neighbor, roadRoute, nearestNode, lineOfSight, groundY, shoreDist } from './world.js';
+import { W, buildWorld, pointInBuilding, setNight, updateWorld, neighbor, roadRoute, nearestNode, groundY, shoreDist } from './world.js';
 import { Car, TYPES, randomType, aiInit, placeOnEdge, aiDrive, leaveSpot, laneAt, updateDebris, removeCar, HEAD_MAT } from './vehicles.js';
 import { Ped, WEAPONS, shoot, punch, panicAt, spawnPedNear, drawPeople, throwGrenade, updateGrenades } from './people.js';
 import { wanted, crime, crimeAt, clearWanted, updatePolice, copThink, roadblock, resetPolice, spawnRaid } from './police.js';
 import { makeOutfit, copOutfit, playerOutfit, begin as beginChars, end as endChars, updateGibs, drawGibs } from './chars.js';
+import { gunSpread } from './ballistics.js';
+import { sight, muzzleHeight, updateRounds } from './gunfire.js';
+import { trigger, ROLL_COOLDOWN } from './handling.js';
 import * as HUD from './hud.js';
 import { buildInterior, destroyInterior, animateInterior, shop } from './interiors.js';
 import { anchorPos } from './engine.js';
@@ -66,7 +69,7 @@ W.doors = W.pois.filter((p) => p.it);
 function pay(n) { if (G.cash >= n) { G.cash -= n; G.stats.spent += n; HUD.cashDelta(-n); return true; } HUD.toast(`Not enough cash ($${n})`, 1.4); sfx('door'); return false; }
 function earn(n) { if (n <= 0) return; G.cash += n; G.stats.earned += n; HUD.cashDelta(n); }
 G.fn.earn = earn; G.fn.pay = pay; G.fn.event = jobEvent; G.fn.crimeAt = crimeAt;
-function equip(w) { if (G.owned[w]) { if (w !== G.weapon) { G.weapon = w; G.reloadT = 0; sfx('door', undefined, undefined, 0.3, 1.8); } } else HUD.toast(`You don't own a ${WEAPONS[w].name} yet. Gun shops sell them`, 1.6); }
+function equip(w) { if (G.owned[w]) { if (w !== G.weapon) { G.weapon = w; G.reloadT = G.buffer = G.bloom = G.focus = 0; sfx('door', undefined, undefined, 0.3, 1.8); } } else HUD.toast(`You don't own a ${WEAPONS[w].name} yet. Gun shops sell them`, 1.6); }
 shop.pay = pay;
 shop.give = (n) => earn(n);
 shop.owns = (w) => !!G.owned[w];
@@ -204,7 +207,7 @@ function respawn(where) {
   if (!old.dead) old.remove(); HUD.dialog(null); G.station = G.station || 0;
   if (G.interior) leaveInterior(true);
   G.player = new Ped(playerOutfit(), where.x, where.z, { player: true, hp: 100 });
-  clearWanted(); resetPolice(); G.arrest = 0; G.timeScale = 1; G.reloadT = 0; stopAuto();
+  clearWanted(); resetPolice(); G.arrest = 0; G.timeScale = 1; G.reloadT = G.bloom = G.focus = 0; G.hitMark = G.incoming = null; clearInput(); stopAuto();
   for (const c of [...G.cars]) if (c.isCopUnit && c.ai && c.ai.mode === 'pursuit') removeCar(c);
   for (const q of [...G.peds]) if (q.isCop && !q.dead) q.remove();
   HUD.center('');
@@ -212,17 +215,23 @@ function respawn(where) {
 }
 
 // ---------- input ----------
+function clearInput() {
+  G.keys = {}; G.pressed = {}; G.buffer = 0;
+  G.mouse.focus = G.mouse.down = G.mouse.clicked = false;
+}
 addEventListener('keydown', (e) => {
   if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if ((HUD.isPaused() || HUD.mapOpen) && !['KeyM', 'Escape'].includes(e.code)) return;
   if (!G.keys[e.code]) G.pressed[e.code] = true;
   G.keys[e.code] = true;
-  if (e.code === 'KeyM' && G.state === 'play' && !HUD.isPaused()) { closeWheel(); HUD.showBigMap(!HUD.mapOpen); G.keys = {}; }
-  else if (e.code === 'Escape' && HUD.mapOpen) HUD.showBigMap(false);
+  if (e.code === 'KeyM' && G.state === 'play' && !HUD.isPaused()) { closeWheel(); HUD.showBigMap(!HUD.mapOpen); clearInput(); }
+  else if (e.code === 'Escape' && HUD.mapOpen) { HUD.showBigMap(false); clearInput(); }
   else if (e.code === 'Escape' && G.state !== 'title') setPause(!HUD.isPaused());
 });
 addEventListener('resize', () => { if (HUD.mapOpen) HUD.drawBigMap(); });
 addEventListener('keyup', (e) => { G.keys[e.code] = false; if (e.code === 'Tab') closeWheel(); });
-addEventListener('blur', () => { G.keys = {}; G.mouse.down = false; });
+addEventListener('blur', () => { closeWheel(); clearInput(); });
 addEventListener('mousemove', (e) => { G.mouse.sx = e.clientX; G.mouse.sy = e.clientY; });
 addEventListener('mousedown', (e) => {
   if (HUD.mapOpen) {
@@ -239,11 +248,19 @@ addEventListener('mousedown', (e) => {
     }
     updateGps(); HUD.drawBigMap(); return;
   }
+  if (G.state !== 'play' || HUD.isPaused() || wheelOpen) return;
+  G.mouse.sx = e.clientX; G.mouse.sy = e.clientY;
+  if (e.button === 2) G.mouse.focus = true;
   if (e.button === 0) { G.mouse.down = true; G.mouse.clicked = true; }
 });
-addEventListener('mouseup', (e) => { if (e.button === 0) G.mouse.down = false; });
+addEventListener('mouseup', (e) => { if (e.button === 0) G.mouse.down = false; if (e.button === 2) G.mouse.focus = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('wheel', (e) => { if (G.state !== 'play') return; let w = G.weapon; for (let k = 0; k < 6; k++) { w = (w + (e.deltaY > 0 ? 1 : 5)) % 6; if (G.owned[w]) break; } if (w !== G.weapon) { G.weapon = w; G.reloadT = 0; sfx('door', undefined, undefined, 0.3, 1.8); } });
+addEventListener('wheel', (e) => {
+  if (G.state !== 'play' || HUD.isPaused() || HUD.mapOpen || wheelOpen) return;
+  let w = G.weapon;
+  do { w = (w + (e.deltaY > 0 ? 1 : 5)) % 6; } while (!G.owned[w] && w !== G.weapon);
+  equip(w);
+});
 const K = (c) => !!G.keys[c];
 
 let wheelOpen = false, wheelSel = -1;
@@ -262,7 +279,7 @@ function startGame(cont) {
   const t = document.getElementById('title'); t.classList.add('gone'); setTimeout(() => (t.style.display = 'none'), 750); if (document.activeElement) document.activeElement.blur();
   G.tod = startTod; view.h = VIEW_H + 6;
   document.getElementById('hud').style.display = 'block';
-  initAudio(); G.state = 'play'; document.body.classList.add('playing');
+  clearInput(); initAudio(); G.state = 'play'; document.body.classList.add('playing');
   if (cont && applySave(G, readSave())) {
     G.player.o = playerOutfit(G.style);
     // wake up at home, with your cars parked outside
@@ -314,7 +331,7 @@ function setPause(on) {
   const s = readSave();
   HUD.showPause(on, statsHtml(), s ? `Last save: ${ago(s.at)}` : 'No save yet');
   document.body.classList.toggle('paused', on);
-  G.keys = {}; G.mouse.down = false;
+  clearInput();
 }
 for (const b of document.querySelectorAll('#pause button')) b.addEventListener('click', () => {
   const a = b.dataset.act;
@@ -337,6 +354,7 @@ function updateAim() {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((G.mouse.sx - r.left) / r.width) * 2 - 1, -((G.mouse.sy - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
+  plane.constant = -(G.player.y + (WEAPONS[G.weapon].thrown ? 0 : muzzleHeight));
   ray.ray.intersectPlane(plane, G.mouse.aim);
 }
 
@@ -589,7 +607,13 @@ function playerControl(dt) {
   const p = G.player;
   G.promptText = '';
   if (G.pressed.KeyQ && p.inCar) { G.station = ((G.station || 0) + 1) % STATIONS.length; HUD.radio(STATIONS[G.station]); sfx('empty'); }
-  G.bloom = Math.max(0, G.bloom - dt * (G.mouse.down ? 0.14 : 0.3));
+  G.aimHot = G.headAim = false;
+  const w = WEAPONS[G.weapon];
+  const focused = G.mouse.focus && w.pellets && !p.inCar && !p.rag && !p.swim && !p.evading && !wheelOpen;
+  G.focus = p.inCar ? 0 : lerp(G.focus, focused ? 1 : 0, 1 - Math.exp(-dt * 16));
+  G.bloom = Math.max(0, G.bloom - dt * (w.recovery || 0.3) * (w.auto && G.mouse.down ? 1 : 1.8));
+  if (p.evading && p.swim) p.evading = false;
+  if (p.evading) { updateRoll(dt, p); return; }
   // you patch yourself up a little, but only enough to limp on
   if (p.hp < 45 && !p.dead && G.time - (G.lastHurt || 0) > 7) p.hp = Math.min(45, p.hp + dt * 4);
   if (p.rag || p.upT > 0) { G.surrender = false; G.mouse.clicked = false; return; }
@@ -603,7 +627,7 @@ function playerControl(dt) {
     gpsT -= dt; if (gpsT <= 0) { gpsT = 0.5; updateGps(); }
     return;
   }
-  if (G.pressed.KeyX && !G.playerCar && wanted.stars > 0) { G.surrender = !G.surrender; if (G.surrender) { G.weapon = 0; bubble(p, 'Okay! I give up!', 'scared'); } }
+  if (G.pressed.KeyX && !G.playerCar && wanted.stars > 0) { G.surrender = !G.surrender; if (G.surrender) { equip(0); bubble(p, 'Okay! I give up!', 'scared'); } }
   if (G.surrender) {
     if (K('KeyW') || K('KeyA') || K('KeyS') || K('KeyD') || G.mouse.clicked || !wanted.stars) { G.surrender = false; p.state = 'walk'; } else { p.state = 'handsup'; p.vx = p.vz = 0; p.aiming = false; G.promptText = 'Hands up. Move to change your mind'; return; }
   } else if (p.state === 'handsup') p.state = 'walk';
@@ -638,7 +662,7 @@ function playerControl(dt) {
   else if (ispot) G.promptText = ispot.label();
   else if (door) G.promptText = `E  enter ${door.it.name}${bizPrompt(door)}`;
   if (G.pressed.Digit1) equip(0); if (G.pressed.Digit2) equip(1); if (G.pressed.Digit3) equip(2); if (G.pressed.Digit4) equip(3); if (G.pressed.Digit5) equip(4); if (G.pressed.Digit6) equip(5);
-  if (G.pressed.Tab && !wheelOpen) { wheelOpen = true; HUD.showWheel(true); G.timeScale = 0.2; }
+  if (G.pressed.Tab && K('Tab') && !wheelOpen) { wheelOpen = true; G.mouse.down = G.mouse.focus = false; HUD.showWheel(true); G.timeScale = 0.2; }
   if (wheelOpen) {
     wheelSel = HUD.wheelPick(G.mouse.sx - innerWidth / 2, G.mouse.sy - innerHeight / 2);
     HUD.drawWheel(wheelSel < 0 ? G.weapon : wheelSel);
@@ -712,21 +736,30 @@ function playerControl(dt) {
       else if (G.waypoint) G.promptText = 'G  autodrive   V  fast autodrive';
     }
     if (!parking) c.step(dt, input);
-    p.x = c.x; p.z = c.z; p.vx = p.vz = 0;
+    p.x = c.x; p.z = c.z; p.y = c.y; p.vx = p.vz = 0;
     attacks(dt, p);
     return;
   }
   let mx = 0, mz = 0;
   if (K('KeyW') || K('ArrowUp')) mz -= 1; if (K('KeyS') || K('ArrowDown')) mz += 1;
   if (K('KeyA') || K('ArrowLeft')) mx -= 1; if (K('KeyD') || K('ArrowRight')) mx += 1;
-  const run = K('ShiftLeft') || K('ShiftRight'), l = Math.hypot(mx, mz), sp = p.swim ? (run ? 4.6 : 3.4) : run ? 11 : 6.2;
+  const run = K('ShiftLeft') || K('ShiftRight'), l = Math.hypot(mx, mz);
+  if (G.pressed.Space && !G.pressed.KeyE && l && !wheelOpen && !p.swim && p.knockT <= 0 && !(p.rollReady > G.time)) {
+    p.evading = true; p.rollPhase = 0; p.rollYaw = Math.atan2(mx, mz); p.rollReady = G.time + ROLL_COOLDOWN;
+    p.aiming = false; p.punchT = p.recoil = 0; G.buffer = G.reloadT = 0;
+    sfx('swing', p.x, p.z, 0.8, 0.65);
+    updateRoll(dt, p);
+    return;
+  }
+  const sp = p.swim ? (run ? 4.6 : 3.4) : lerp(run ? 11 : 6.2, 3.8, G.focus);
   if (p.knockT <= 0) {
-    const tx = l ? (mx / l) * sp : 0, tz = l ? (mz / l) * sp : 0, k = Math.min(1, dt * 14);
+    const tx = l ? (mx / l) * sp : 0, tz = l ? (mz / l) * sp : 0;
+    const reversing = tx * p.vx + tz * p.vz < 0;
+    const k = 1 - Math.exp(-dt * (p.swim ? 10 : !l ? 30 : reversing ? 26 : run ? 14 : 20));
     p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k;
   }
   p.aim = Math.atan2(G.mouse.aim.x - p.x, G.mouse.aim.z - p.z);
   p.gunType = G.weapon; p.aiming = G.weapon > 0 && !p.swim;
-  G.aimHot = p.aiming && !!assistTarget(p, p.aim, WEAPONS[G.weapon].range);
   if (!G.promptText && parkedCraft) G.promptText = 'E  board ' + parkedCraft.name;
   if (p.swim) return;
   if (ride && !G.promptText) {
@@ -735,55 +768,39 @@ function playerControl(dt) {
   }
   attacks(dt, p);
 }
-// soft aim assist: nudge the shot onto a person close to the crosshair line
-function assistAim(p, ang, range) { const best = assistTarget(p, ang, range); return best ? Math.atan2(best.x - p.x, best.z - p.z) : ang; }
-function assistTarget(p, ang, range) {
-  let best = null, bs = 0.13;
-  for (const q of G.peds) {
-    if (q === p || q.dead || q.inCar || q.inside || q.ally) continue;
-    const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
-    if (d > range || d < 0.8) continue;
-    let da = Math.atan2(dx, dz) - ang; da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
-    const tol = 0.13 + 1.2 / d; // wider when close
-    if (da > tol) continue;
-    const sc = da / tol;
-    if (sc < bs || !best) { if (!lineOfSight(p.x, p.z, q.x, q.z)) continue; bs = sc; best = q; }
-  }
-  return best;
+function updateRoll(dt, p) {
+  p.rollPhase = Math.min(1, p.rollPhase + dt / 0.34);
+  const speed = 6 + 10 * Math.sin(Math.PI * p.rollPhase);
+  p.vx = Math.sin(p.rollYaw) * speed; p.vz = Math.cos(p.rollYaw) * speed;
+  p.evading = p.rollPhase < 1;
+  p.cool = Math.max(0, (p.cool || 0) - dt);
+  if (!p.evading) sfx('stepsoft', p.x, p.z, 1.5, 0.8);
 }
+
 function attacks(dt, p) {
-  p.cool = (p.cool || 0) - dt;
-  const w = WEAPONS[G.weapon];
-  const inCar = !!G.playerCar;
-  if (G.reloadT > 0) {
-    G.reloadT -= dt;
-    if (G.reloadT <= 0) { const need = w.mag - G.mag[G.weapon], take = Math.min(need, G.ammo[G.weapon]); G.mag[G.weapon] += take; G.ammo[G.weapon] -= take; }
-    return;
-  }
-  if (G.weapon && G.pressed.KeyR && G.mag[G.weapon] < w.mag && G.ammo[G.weapon] > 0) { G.reloadT = w.reload; sfx('reload'); return; }
-  const wantFire = wheelOpen || HUD.mapOpen ? false : G.weapon && w.auto ? G.mouse.down : G.mouse.clicked;
-  if (!wantFire || p.cool > 0) return;
-  if (G.weapon === 0) {
-    if (inCar) return;
-    p.cool = 0.38;
+  const w = WEAPONS[G.weapon], c = G.playerCar;
+  const enabled = !wheelOpen && !HUD.mapOpen && (!c || !!w.pellets);
+  const aim = enabled && w.pellets ? sight(p, G.mouse.aim, w) : null;
+  G.aimHot = !!aim; G.headAim = aim?.zone === 'head';
+  const action = trigger(G, p, w, dt, enabled);
+  if (!action) return;
+  if (action === 'reload' || action === 'shell') { sfx('reload', undefined, undefined, 1, w.shellLoad ? 1.35 : 1); return; }
+  if (action === 'ready') { sfx('pump', undefined, undefined, 0.6, 1.4); return; }
+  if (action === 'empty') { sfx('empty'); HUD.toast(w.thrown ? 'No grenades left' : 'Out of ammo', 1); return; }
+  if (action === 'punch') {
     const hit = punch(p);
     if (hit && !hit.isCop && !hit.dead) crime(3, hit.x, hit.z);
-  } else if (w.thrown) {
-    if (inCar) return; if (G.mag[G.weapon] <= 0) { if (G.ammo[G.weapon] > 0) { G.ammo[G.weapon]--; G.mag[G.weapon] = 1; } else { sfx('empty'); HUD.toast('No grenades left', 1); p.cool = 0.5; return; } }
-    p.cool = w.rate; G.mag[G.weapon] = 0; if (G.ammo[G.weapon] > 0) { G.ammo[G.weapon]--; G.mag[G.weapon] = 1; }
+  } else if (action === 'throw') {
     throwGrenade(p, G.mouse.aim.x, G.mouse.aim.z); wanted.shotT = G.time; crime(6, p.x, p.z);
-  } else if (G.mag[G.weapon] > 0) {
-    // drive-by: fire out of the window, a bit slower and less accurate
-    p.cool = w.rate * (inCar ? 1.3 : 1); G.mag[G.weapon]--;
-    let ang = Math.atan2(G.mouse.aim.x - p.x, G.mouse.aim.z - p.z);
-    ang = assistAim(p, ang, w.range * 0.8);
-    p.aim = ang;
-    const mv = inCar ? 0.03 : Math.hypot(p.vx, p.vz) * 0.0035;
-    shoot(p, ang, { ...w, spread: w.spread * (inCar ? 1.5 : 1) + G.bloom + mv }); wanted.shotT = G.time;
+  } else {
+    p.aim = aim?.angle ?? Math.atan2(G.mouse.aim.x - p.x, G.mouse.aim.z - p.z);
+    const spread = gunSpread(w, G.bloom, c ? c.speed : Math.hypot(p.vx, p.vz), !!c, G.focus);
+    shoot(p, p.aim, { ...w, spread }, aim);
+    wanted.shotT = G.time;
     crime(wanted.points < 12 ? 12 - wanted.points : 1, p.x, p.z);
-    if (G.mag[G.weapon] === 0 && G.ammo[G.weapon] > 0) { G.reloadT = w.reload; sfx('reload'); }
-  } else if (G.ammo[G.weapon] > 0) { G.reloadT = w.reload; sfx('reload'); }
-  else { sfx('empty'); HUD.toast('Out of ammo', 1); p.cool = 0.5; }
+    if (G.reloadT) sfx('reload');
+    else if (G.mag[G.weapon] <= 3) sfx('empty', undefined, undefined, 1.2, 1.5);
+  }
 }
 
 // ---------- population upkeep ----------
@@ -901,14 +918,16 @@ let lastT = performance.now();
 const STEP = 1 / 60;
 function frame(now) {
   requestAnimationFrame(frame);
-  const fdt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  const fdt = clamp((now - lastT) / 1000, 0, 0.1); lastT = now;
   updateAim();
   if (G.state === 'title') { const n = Math.max(1, Math.ceil(fdt / STEP)); for (let i = 0; i < n; i++) tick(fdt / n); decayShake(fdt); }
   else if (!HUD.mapOpen && !HUD.isPaused()) {
     // variable step split into <=1/60s pieces: no judder on 120Hz screens
-    if (G.hitstop > 0) { G.hitstop -= fdt; decayShake(fdt); updateAudio(fdt, audioWorld()); draw(fdt); return; }
+    const frozen = Math.min(G.hitstop, fdt);
+    G.hitstop -= frozen;
+    if (frozen === fdt) { decayShake(fdt); updateAudio(fdt, audioWorld()); draw(fdt); return; }
     if (G.slowT > 0) G.slowT -= fdt;
-    const total = fdt * G.timeScale * (G.slowT > 0 ? 0.35 : 1), n = Math.max(1, Math.ceil(total / STEP));
+    const total = (fdt - frozen) * G.timeScale * (G.slowT > 0 ? 0.35 : 1), n = Math.max(1, Math.ceil(total / STEP));
     for (let i = 0; i < n; i++) tick(total / n);
     decayShake(fdt);
   }
@@ -924,10 +943,14 @@ function draw(fdt) {
   const sp = c ? c.speed : 0;
   const altitude = G.playerCraft?.type === 'helicopter' ? G.playerCraft.y : 0;
   const title = G.state === 'title', wantH = VIEW_H + (title ? 9 : clamp((sp - 8) * 0.42, 0, 17) + altitude * 0.46);
+  const focus = !c && !title && !calm ? G.focus : 0;
   view.h += (wantH - view.h) * (1 - Math.exp(-fdt * (wantH > view.h ? 1.2 : 0.8)));
   if (G.hurtT > 0) G.hurtT -= fdt;
   if (c) look.set(clamp(c.vx * 0.42, -15, 15), 0, clamp(c.vz * 0.42, -10, 10));
-  else look.set(clamp((G.mouse.aim.x - fx) * (G.weapon ? 0.22 : 0.1), -5, 5), 0, clamp((G.mouse.aim.z - fz) * (G.weapon ? 0.22 : 0.1), -3.5, 3.5));
+  else {
+    const lead = G.weapon ? 0.18 + focus * 0.15 : 0.08;
+    look.set(clamp((G.mouse.aim.x - fx) * lead, -6, 6), 0, clamp((G.mouse.aim.z - fz) * lead, -4.5, 4.5));
+  }
   if (title) { const d = districtAt(camTarget.x, camTarget.z), el = document.getElementById('tplace'); if (d && el.textContent !== d) el.textContent = d; titleT += calm ? 0 : fdt; camTarget.set(SPAWN.x - 14 + Math.sin(titleT * 0.045) * 46, 0, SPAWN.z + 7 + Math.sin(titleT * 0.071) * 5); view.h = wantH; }
   else {
     startT = Math.min(1, startT + fdt / 1.6); const k = 1 - Math.exp(-fdt * (1.5 + 4.5 * startT)); // a slow swoop down to the player when the game begins
@@ -977,7 +1000,7 @@ function tick(dt) {
   updateInterior(dt); updatePickups(dt); if (G.state !== 'title') { updateDistrict(dt); updateSea(dt); autosave(dt); }
   if (G.drunk > 0) G.drunk -= dt;
   updateWorld(dt);
-  updateParticles(dt); updateTracers(dt); updateFlash(dt); updateDebris(dt); updateGibs(dt);
+  updateTracers(dt); updateRounds(dt); updateParticles(dt); updateFlash(dt); updateDebris(dt); updateGibs(dt);
   upkeepT -= dt; if (upkeepT <= 0) { upkeepT = 1; upkeep(); }
   G.pressed = {}; G.mouse.clicked = false;
 }

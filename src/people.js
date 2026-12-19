@@ -1,21 +1,17 @@
 // People: pedestrians with real destinations, the player's body, cops on foot,
 // weapons with knockback, hit zones, dismemberment and blood.
-import { THREE, G, scene, toon, particle, tracer, sfx, say, clamp, pick, decal, growDecal, flash, wrapAngle, hitstop, slowmo, kick, shake, ring } from './engine.js';
+import { THREE, G, scene, toon, particle, sfx, say, clamp, pick, decal, growDecal, flash, wrapAngle, hitstop, kick, shake, ring } from './engine.js';
 import { W, circleVsWorld, groundY, pointInBuilding, blockAt, nearestBlock, walkRoute, lightState, ringParam, ringPoint, lineOfSight, smashProp, onRoad, shoreDist, isLand } from './world.js';
 import { bark } from './barks.js';
 import { makeOutfit, drawPed, spawnGib, bloodBurst, RED, CS } from './chars.js';
+import * as grenade from './grenade.js';
+import { fireRounds, wallAlong } from './gunfire.js';
+import { WEAPONS } from './handling.js';
+export { WEAPONS };
 
-export const WEAPONS = [
-  { name: 'FISTS', type: 0 },
-  { name: 'PISTOL', type: 1, dmg: 30, rate: 0.2, spread: 0.02, pellets: 1, range: 55, snd: 'pistol', auto: false, kick: 4, hands: 1, mag: 12, reload: 1.1, punch: 0.3, bloom: 0.035 },
-  { name: 'SMG', type: 2, dmg: 15, rate: 0.075, spread: 0.045, pellets: 1, range: 48, snd: 'smg', auto: true, kick: 2.5, hands: 2, mag: 30, reload: 1.5, punch: 0.17, bloom: 0.013 },
-  { name: 'SHOTGUN', type: 3, dmg: 16, rate: 0.78, spread: 0.13, pellets: 9, range: 26, snd: 'shotgun', auto: false, kick: 7, hands: 2, mag: 6, reload: 1.9, punch: 0.95, bloom: 0.02 },
-  { name: 'RIFLE', type: 4, dmg: 34, rate: 0.115, spread: 0.018, pellets: 1, range: 75, snd: 'rifle', auto: true, kick: 6, hands: 2, mag: 25, reload: 1.8, punch: 0.3, bloom: 0.02 },
-  { name: 'GRENADE', type: 5, thrown: true, rate: 0.9, spread: 0, pellets: 0, range: 24, auto: false, hands: 1, mag: 1, reload: 0.5 },
-];
 const LIMBS = ['armL', 'armR', 'legL', 'legR'];
 
-function newPose() { return { bob: 0, crouch: 0, legL: 0, legR: 0, kneeL: 0, kneeR: 0, legOut: 0, lean: 0, twist: 0, armL: 0, armR: 0, outL: 0.06, outR: 0.06, elbowL: 0.2, elbowR: 0.2, head: 0 }; }
+function newPose() { return { bob: 0, crouch: 0, legL: 0, legR: 0, kneeL: 0, kneeR: 0, legOut: 0, strafe: 0, lean: 0, twist: 0, armL: 0, armR: 0, outL: 0.06, outR: 0.06, elbowL: 0.2, elbowR: 0.2, head: 0 }; }
 const P2 = newPose();
 function lerpPose(p, t, k) { for (const key in t) p[key] += (t[key] - p[key]) * k; }
 
@@ -77,7 +73,12 @@ export class Ped {
       const pts = this.dead && !wasDead ? (this.isCop ? 90 : 30) : wasDead ? 0 : this.isCop ? 25 : 8;
       if (pts) G.fn.crime(pts, this.x, this.z, this.isCop);
     }
-    if (this.isPlayer) { shake(0.35 + dmg * 0.025); kick(nx, nz, 0.25 + dmg * 0.012); G.hurtT = 0.4; if (dmg > 4) sfx('owM', this.x, this.z, 0.8, 0.95); }
+    if (this.isPlayer) {
+      G.lastHurt = G.time;
+      G.incoming = { x: fx, z: fz, t: 0.7 };
+      this.evading = false;
+      shake(0.35 + dmg * 0.025); kick(nx, nz, 0.25 + dmg * 0.012); G.hurtT = 0.4; if (dmg > 4) sfx('owM', this.x, this.z, 0.8, 0.95);
+    }
     else if (by === 'player' && !wasDead) { if (this.dead) { sfx('kill'); hitstop(zone === 'head' || kind === 'blast' ? 0.055 : 0.032); } else if (kind === 'bullet' && dmg > 25) hitstop(0.012); }
   }
   dismember(part, nx, nz, sev) {
@@ -113,6 +114,7 @@ export class Ped {
   // knocked off their feet but alive: lie there, then get up (or crawl, if it's bad)
   goDown(vx, vz, t, wounded = false, vy = 0) {
     if (this.dead || this.inCar || this.inside) return;
+    this.evading = false;
     const l = Math.hypot(vx, vz) || 1;
     if (!this.rag) this.makeRag(vx / l, vz / l, vy ? 'car' : 'bullet', 10);
     const r = this.rag; r.vx = vx; r.vz = vz; if (vy) { r.vy = vy; r.air = true; r.settled = false; r.spin = (Math.random() - 0.5) * 7; r.pv = (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 3); }
@@ -353,6 +355,7 @@ export class Ped {
       const lo = k[0] === 'k' || k[0] === 'e' ? 0 : k[0] === 'o' ? -0.2 : k === 'head' || k === 'lean' || k === 'twist' ? -0.6 : -2.6, hi = k === 'head' || k === 'lean' || k === 'twist' ? 0.6 : 2.2;
       P[k] += r.L[k] * h; if (P[k] < lo) { P[k] = lo; r.L[k] *= -0.3; } else if (P[k] > hi) { P[k] = hi; r.L[k] *= -0.3; }
     }
+    P.strafe = 0;
     P.legL += tw * 0.2; P.armR -= tw * 0.2; P.bob = P.crouch = 0; P.legOut += (0.18 - P.legOut) * Math.min(1, dt * 6);
     // blood pool grows under the body once it's lying still
     if ((this.dead || this.wounded) && this.bled !== false && r.settled && Math.hypot(r.vx, r.vz) < 0.3) {
@@ -373,7 +376,10 @@ export class Ped {
       this.x += px * 2.2 * dt; this.z += pz * 2.2 * dt;
     }
     const p = { x: this.x + this.vx * dt, z: this.z + this.vz * dt };
-    circleVsWorld(p, 0.45);
+    circleVsWorld(p, 0.45, this.isPlayer ? (nx, nz) => {
+      const into = Math.min(0, this.vx * nx + this.vz * nz);
+      this.vx -= into * nx; this.vz -= into * nz;
+    } : null);
     this.x = p.x; this.z = p.z;
     const gy = this.swim ? -2.05 + Math.sin(G.time * 3 + this.phase) * 0.06 : groundY(this.x, this.z); this.y += (gy - this.y) * Math.min(1, dt * 8);
   }
@@ -385,7 +391,7 @@ export class Ped {
     if (this.aiming || this.state === 'fight' || this.punchT > 0) want = this.aim;
     else if (sp > 0.3) want = Math.atan2(this.vx, this.vz);
     else if (this.faceYaw !== undefined) want = this.faceYaw;
-    this.yaw += wrapAngle(want - this.yaw) * Math.min(1, dt * (this.isPlayer ? 18 : 9));
+    this.yaw += wrapAngle(want - this.yaw) * (1 - Math.exp(-dt * (this.isPlayer ? 32 : 10)));
     const P = this.pose, T = P2;
     for (const k in T) T[k] = 0;
     T.outL = T.outR = 0.07; T.elbowL = T.elbowR = 0.25;
@@ -422,7 +428,26 @@ export class Ped {
       const w = WEAPONS[this.gunType] || WEAPONS[1];
       T.armR = -Math.PI / 2 + 0.05; T.elbowR = 0.05; T.outR = -0.08; T.twist = 0;
       if (w.hands === 2) { T.armL = -1.35; T.elbowL = 0.55; T.outL = -0.55; T.twist = 0.15; }
-      if (this.recoil > 0) { T.armR -= this.recoil * 0.6; this.recoil -= dt * 6; }
+      if (this.isPlayer) {
+        T.crouch += G.focus * 0.13;
+        T.lean = 0.06 + G.focus * 0.12;
+        T.legOut += 0.13 * G.focus;
+        T.bob *= 0.6;
+        // Keep the gun on target while the feet step sideways or back up.
+        if (sp > 0.15) {
+          const offset = Math.atan2(this.vx, this.vz) - this.yaw;
+          T.strafe = s * A * Math.sin(offset) * 0.52;
+          T.legL *= Math.cos(offset); T.legR *= Math.cos(offset);
+          T.legOut += Math.abs(Math.sin(offset)) * 0.16;
+        }
+      }
+      if (this.recoil > 0) {
+        T.armR -= this.recoil * 0.85;
+        if (w.hands === 2) T.armL -= this.recoil * 0.65;
+        T.lean -= this.recoil * 0.32;
+        T.elbowR += this.recoil * 0.45;
+        this.recoil -= dt * 6;
+      }
     }
     if (this.punchT > 0) {
       this.punchT -= dt;
@@ -441,9 +466,14 @@ export class Ped {
       T.armL = -1.6 + Math.sin(t) * 1.6; T.armR = -1.6 - Math.sin(t) * 1.6; T.elbowL = T.elbowR = 0.3; T.outL = T.outR = 0.25;
       T.legL = Math.sin(t * 2) * 0.3; T.legR = -Math.sin(t * 2) * 0.3; T.kneeL = T.kneeR = 0.2; T.lean = sp > 1 ? 0.6 : 0.1; T.head = -0.2; T.bob = 0;
     }
+    if (this.evading) {
+      T.legL = -1.45; T.legR = -1.1; T.kneeL = T.kneeR = 2.1;
+      T.armL = T.armR = -1.5; T.elbowL = T.elbowR = 1.7;
+      T.head = 0.6; T.lean = 0.55; T.bob = 0;
+    }
     if (this.swim) this.aiming = false;
     this.gunVisible = !this.swim && this.aiming || (this.isCop && this.gunType > 0) || (st === 'fight' && this.armed);
-    lerpPose(P, T, Math.min(1, dt * (this.punchT > 0 ? 30 : 14)));
+    lerpPose(P, T, Math.min(1, dt * (this.evading ? 35 : this.punchT > 0 ? 30 : this.isPlayer ? 21 : 14)));
     P.bob = T.bob;
   }
 
@@ -667,7 +697,7 @@ export function punch(p) {
   for (const o of G.peds) {
     if (o === p || o.inCar || o.inside) continue;
     const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
-    if (d > bd || (dx * fx + dz * fz) / (d || 1) < 0.35) continue;
+    if (d > bd || (dx * fx + dz * fz) / (d || 1) < 0.35 || o.evading || !lineOfSight(p.x, p.z, o.x, o.z)) continue;
     hit = o; bd = d - (o.dead ? 0 : 0.5);
   }
   if (!hit) { sfx('swing', p.x, p.z); p.vx += fx * 1.5; p.vz += fz * 1.5; return null; }
@@ -708,83 +738,10 @@ export function spawnPedNear(cx, cz, rmin, rmax) {
 }
 
 // ---------- shooting ----------
-function pedHitZone(p) {
-  const r = Math.random();
-  if (p.rag) return r < 0.25 ? 'head' : r < 0.55 ? pick(LIMBS) : 'torso';
-  return r < 0.13 ? 'head' : r < 0.4 ? pick(LIMBS) : 'torso';
-}
-const ZONE_MUL = { head: 3, torso: 1, armL: 0.6, armR: 0.6, legL: 0.65, legR: 0.65 };
-export function shoot(sh, ang, w) {
-  const y0 = sh.y + 1.25 * CS, byPlayer = sh.isPlayer, sx = Math.sin(ang), sz = Math.cos(ang);
-  const ox = sh.x + sx * 0.9, oz = sh.z + sz * 0.9, big = w.type === 3 || w.type === 4;
-  sfx(w.snd, sh.x, sh.z); if (w.type === 3) setTimeout(() => sfx('pump', sh.x, sh.z), 330);
-  flash(ox + sx, y0, oz + sz, big ? 46 : 26, 16);
-  // muzzle: a hot core, a spiky star and a curl of smoke
-  particle(ox + sx * 0.5, y0, oz + sz * 0.5, sx * 3, 0, sz * 3, 0.05, big ? 0.85 : 0.6, '#fffdf0');
-  for (let i = 0; i < (big ? 6 : 4); i++) { const a = ang + (Math.random() - 0.5) * 0.7, v = 9 + Math.random() * 16; particle(ox + sx * 0.5, y0, oz + sz * 0.5, Math.sin(a) * v, (Math.random() - 0.3) * 4, Math.cos(a) * v, 0.05 + Math.random() * 0.05, 0.26, '#ffd36b', { c1: '#ff7a1a', drag: 8 }); }
-  for (let i = 0; i < 2; i++) particle(ox + sx * 0.7, y0, oz + sz * 0.7, sx * (2 + i * 2) + (Math.random() - 0.5), 0.8, sz * (2 + i * 2) + (Math.random() - 0.5), 0.5 + i * 0.25, 0.22, '#d8d4cc', { s1: 0.8, drag: 3.5, c1: '#8d8a88' });
-  const ex = Math.cos(ang), ez = -Math.sin(ang);
-  particle(sh.x - ex * 0.3, y0, sh.z - ez * 0.3, -ex * (3 + Math.random() * 1.5) , 4 + Math.random() * 2, -ez * (3 + Math.random() * 1.5), 2.5, 0.11, w.type === 3 ? '#c62828' : '#e0b040', { g: 22, bounce: 0.45 });
-  if (Math.random() < 0.6) setTimeout(() => sfx('shell', sh.x, sh.z), 420);
-  sh.recoil = big ? 0.7 : 0.45;
-  if (byPlayer) { kick(-sx, -sz, w.punch || 0.3); shake((w.punch || 0.3) * 0.55); G.bloom = Math.min(0.16, (G.bloom || 0) + (w.bloom || 0)); if (!sh.inCar) { sh.vx -= sx * (w.punch || 0) * 2.2; sh.vz -= sz * (w.punch || 0) * 2.2; } }
-  let any = false;
-  // only test what is anywhere near the line of fire
-  const near = (o, r) => { const dx = o.x - ox, dz = o.z - oz, f = dx * sx + dz * sz; return f > -r && f < w.range + r && Math.abs(dx * sz - dz * sx) < r + Math.max(0, f) * (Math.tan(w.spread) + 0.03); };
-  const peds = G.peds.filter((p) => p !== sh && !p.inCar && !p.inside && near(p, 1.2)), cars = G.cars.filter((c) => c !== sh.inCar && near(c, 3.6));
-  for (let k = 0; k < w.pellets; k++) {
-    const a = ang + (Math.random() + Math.random() - 1) * 1.6 * w.spread, dx = Math.sin(a), dz = Math.cos(a);
-    let hx = ox + dx * w.range, hz = oz + dz * w.range, hit = null, wall = null, dist = w.range;
-    for (let t = 0.2; t < w.range; t += 0.3) {
-      const x = ox + dx * t, z = oz + dz * t; wall = pointInBuilding(x, z, y0);
-      if (wall) { hx = x; hz = z; dist = t; break; }
-      for (const p of peds) { const rr = p.rag ? 0.75 : 0.6; if (Math.abs(p.x - x) < rr && Math.abs(p.z - z) < rr) { if (p.dead && Math.random() < 0.6) continue; hit = p; break; } }
-      if (!hit) for (const c of cars) {
-        // shooting over the hood of the car you're hiding behind
-        if (sh.cover && sh.cover.car === c && t < 6) continue;
-        const qx = x - c.x, qz = z - c.z; if (Math.abs(qx) > 3.5 || Math.abs(qz) > 3.5) continue;
-        const fx = Math.sin(c.a), fz = Math.cos(c.a); if (Math.abs(qx * fx + qz * fz) < c.T.len / 2 && Math.abs(qx * fz - qz * fx) < c.T.w / 2) { hit = c; break; }
-      }
-      if (hit) { hx = x; hz = z; dist = t; break; }
-      // police chopper (only the player shoots at it)
-      if (byPlayer && G.heliHit && t > 3 && (k === 0 || w.pellets === 1) && G.heliHit(x, z, w.dmg * 0.5)) { hx = x; hz = z; dist = t; G.hitMark = { t: 0.12, car: true }; break; }
-    }
-    tracer(ox + dx * 0.8, y0, oz + dz * 0.8, hx, y0 - (hit ? 0.1 : 0.4), hz);
-    if (wall) {
-      if (wall.breakable && byPlayer) smashProp(wall, dx * 5, dz * 5);
-      else if (k < 3) sfx(Math.random() < 0.3 ? 'ping' : 'impact', hx, hz, 0.9);
-      for (let i = 0; i < 6; i++) particle(hx - dx * 0.25, y0, hz - dz * 0.25, -dx * 4 + (Math.random() - 0.5) * 6, Math.random() * 4, -dz * 4 + (Math.random() - 0.5) * 6, 0.35, 0.12, i < 4 ? '#d8cfb8' : '#fff1a0', { g: 15 });
-      particle(hx - dx * 0.3, y0, hz - dz * 0.3, -dx, 0.5, -dz, 0.7, 0.3, '#c9c2b2', { s1: 1.1, drag: 2.5 });
-    } else if (!hit) { particle(hx, 0.3, hz, 0, 1.6, 0, 0.45, 0.22, '#b8ae98', { s1: 0.7, drag: 3 }); if (k === 0) decal(hx, hz, 0.14, '#2a2830'); }
-    if (hit instanceof Ped) {
-      any = true;
-      const zone = pedHitZone(hit), falloff = w.type === 3 ? clamp(1.4 - dist / w.range, 0.35, 1.3) : 1, wasDead = hit.dead, was = hit.rag;
-      if (sh.isCop && hit.isCop) continue;
-      hit.hurt(w.dmg * ZONE_MUL[zone] * falloff, sh.x, sh.z, byPlayer ? 'player' : sh.isCop ? 'cop' : null, 'bullet', zone, [dx, dz]);
-      if (byPlayer && !wasDead) { G.hitMark = { t: 0.2, kill: hit.dead, head: zone === 'head' }; if (hit.dead) hit.killedByPlayer = true; }
-      if (w.type === 3 && dist < 8 && hit.dead && Math.random() < 0.35) hit.dismember(pick([...LIMBS, 'head']), dx, dz, 90);
-      if (hit.rag) {
-        const kk = w.kick * (w.type === 3 ? 0.2 : 0.42); hit.rag.vx += dx * kk; hit.rag.vz += dz * kk;
-        // a close shotgun blast takes them off their feet
-        if (w.type === 3 && !was && dist < 9) { const f = 1 - dist / 12; hit.rag.vx = dx * 12 * f; hit.rag.vz = dz * 12 * f; hit.rag.vy = 4.5 * f + 1; hit.rag.air = true; hit.rag.settled = false; }
-      }
-    } else if (hit) {
-      any = true;
-      if (byPlayer) { hit.lastHitBy = 'player'; if (!G.hitMark || G.hitMark.t <= 0) G.hitMark = { t: 0.12, car: true }; }
-      hit.damage(w.dmg * 0.34); hit.vx += dx * 0.18 / hit.T.mass; hit.vz += dz * 0.18 / hit.T.mass;
-      if (k < 3) sfx(Math.random() < 0.5 ? 'clang' : 'ping', hx, hz, 0.9);
-      for (let i = 0; i < 6; i++) particle(hx, y0 - 0.3, hz, -dx * 5 + (Math.random() - 0.5) * 8, 2 + Math.random() * 4, -dz * 5 + (Math.random() - 0.5) * 8, 0.22, 0.1, '#ffe08a', { g: 15 });
-      const rnd = Math.random();
-      if (rnd < (w.type === 4 ? 0.07 : 0.04) && (byPlayer || hit.driver === 'player')) hit.popTyre();
-      if (!hit.glassOut && rnd > 0.75) { hit.glassOut = true; hit.breakGlass(); }
-      if (hit.driver === 'player') G.player.hurt(w.dmg * 0.2, sh.x, sh.z, null, 'shrapnel');
-      else if (hit.driver === 'ai') { if (hit.ai) hit.ai.panic = 8; if (byPlayer && G.fn.carShot) G.fn.carShot(hit, w.dmg); }
-      if (byPlayer && hit.driver && G.fn.crime) G.fn.crime(hit.T.police ? 6 : 2, hit.x, hit.z, hit.T.police);
-    }
-  }
-  if (byPlayer) panicAt(sh.x, sh.z, 34);
+export function shoot(sh, ang, w, aim) {
+  fireRounds(sh, ang, w, aim);
+  if (sh.isPlayer) panicAt(sh.x, sh.z, 34);
   else if (sh.isCop || sh.armed) panicAt(sh.x, sh.z, 20);
-  return any;
 }
 
 // ---------- explosives ----------
@@ -794,24 +751,29 @@ export function explosion(x, z, r, power, by) {
   for (let i = 0; i < 16; i++) particle(x + (Math.random() - 0.5) * 2, 1, z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4, 2.5 + Math.random() * 3, (Math.random() - 0.5) * 4, 1.6 + Math.random(), 1, '#57525c', { s1: 2.4, drag: 1.2 });
   for (let i = 0; i < 16; i++) particle(x, 0.6, z, (Math.random() - 0.5) * 24, 5 + Math.random() * 11, (Math.random() - 0.5) * 24, 2, 0.16, '#3a3640', { g: 22, bounce: 0.4 });
   const me = G.playerCar || G.player, d0 = Math.hypot(me.x - x, me.z - z); shake(clamp(3.2 - d0 / 12, 0, 3.2)); if (d0 < 34) { hitstop(0.065); kick((me.x - x) / (d0 || 1), (me.z - z) / (d0 || 1), 1.2 * (1 - d0 / 34)); }
-  for (const c of [...G.cars]) { const dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz); if (d > r + 1.5) continue; const k = 1 - d / (r + 1.5); c.sleep = false; if (by === 'player') c.lastHitBy = 'player'; c.vx += (dx / (d || 1)) * 12 * k / c.T.mass; c.vz += (dz / (d || 1)) * 12 * k / c.T.mass; c.av += (Math.random() - 0.5) * 6 * k; if (c.hop === 0) { c.vy = 6 * k; c.hop = 0.01; } c.damage(power * k); c.dent(x, z, 20 * k); if (by === 'player' && c.T.police && G.fn.crime) G.fn.crime(30, x, z, true); }
-  for (const p of [...G.peds]) { const d = Math.hypot(p.x - x, p.z - z); if (d < r && !p.dead) { p.blast(x, z, 1 - d / r, by); if (p.dead && by === 'player') p.killedByPlayer = true; } else if (d < 36) p.panic(x, z); }
+  const sheltered = (target, d) => d > 0 && wallAlong(x, z, (target.x - x) / d, (target.z - z) / d, 1.2, 0, d);
+  for (const c of [...G.cars]) { const dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, dz); if (d > r + 1.5 || sheltered(c, d)) continue; const k = 1 - d / (r + 1.5); c.sleep = false; if (by === 'player') c.lastHitBy = 'player'; c.vx += (dx / (d || 1)) * 12 * k / c.T.mass; c.vz += (dz / (d || 1)) * 12 * k / c.T.mass; c.av += (Math.random() - 0.5) * 6 * k; if (c.hop === 0) { c.vy = 6 * k; c.hop = 0.01; } c.damage(power * k); c.dent(x, z, 20 * k); if (by === 'player' && c.T.police && G.fn.crime) G.fn.crime(30, x, z, true); }
+  for (const p of [...G.peds]) { const d = Math.hypot(p.x - x, p.z - z); if (d < r && !p.dead && !sheltered(p, d)) { p.blast(x, z, 1 - d / r, by); if (p.dead && by === 'player') p.killedByPlayer = true; } else if (d < 36) p.panic(x, z); }
   for (const b of [...W.aabbs]) if (b.breakable && Math.abs(b.minX - x) < r && Math.abs(b.minZ - z) < r) smashProp(b, (b.minX - x) * 2, (b.minZ - z) * 2);
 }
 const nades = [], NADE_G = new THREE.BoxGeometry(0.3, 0.36, 0.3), NADE_M = toon('#3f5a2c');
 export function throwGrenade(sh, tx, tz) {
-  const dx = tx - sh.x, dz = tz - sh.z, d = clamp(Math.hypot(dx, dz), 3, 24), a = Math.atan2(dx, dz), t = 0.45 + d * 0.028;
   const m = new THREE.Mesh(NADE_G, NADE_M); m.castShadow = true; m.scale.setScalar(1.25); scene.add(m);
-  nades.push({ m, x: sh.x, y: sh.y + 1.9, z: sh.z, vx: (Math.sin(a) * d) / t, vz: (Math.cos(a) * d) / t, vy: 11 * t - 1.7 / t, t: 1.7, by: sh.isPlayer ? 'player' : null });
+  nades.push({ ...grenade.launch(sh, tx, tz), m, by: sh.isPlayer ? 'player' : null });
   sh.punchT = 0.3; sh.punchHand = false; sfx('swing', sh.x, sh.z, 1.3, 0.8);
 }
 export function updateGrenades(dt) {
   for (let i = nades.length - 1; i >= 0; i--) {
-    const n = nades[i]; n.t -= dt; n.vy -= 22 * dt; const p = { x: n.x + n.vx * dt, z: n.z + n.vz * dt }; if (n.y < 3) circleVsWorld(p, 0.2, (nx, nz) => { const v = n.vx * nx + n.vz * nz; if (v < 0) { n.vx -= 1.5 * v * nx; n.vz -= 1.5 * v * nz; sfx('clang', n.x, n.z, 0.5); } });
-    n.x = p.x; n.z = p.z; n.y += n.vy * dt; const g = groundY(n.x, n.z) + 0.2; if (n.y < g) { n.y = g; if (n.vy < -2) sfx('clang', n.x, n.z, 0.4); n.vy *= -0.35; n.vx *= 0.55; n.vz *= 0.55; }
-    n.m.position.set(n.x, n.y, n.z); n.m.rotation.x += n.vz * dt; n.m.rotation.z -= n.vx * dt; if (Math.random() < dt * 30) particle(n.x, n.y + 0.2, n.z, 0, 0.6, 0, 0.3, 0.1, n.t < 0.5 ? '#ff5030' : '#cccccc');
+    const n = nades[i];
+    n.elapsed += dt;
+    while (n.elapsed >= grenade.STEP && n.ticks) {
+      n.elapsed -= grenade.STEP;
+      if (grenade.advance(n)) sfx('clang', n.x, n.z, 0.45);
+    }
+    n.m.position.set(n.x, n.y, n.z); n.m.rotation.x += n.vz * dt; n.m.rotation.z -= n.vx * dt;
+    if (Math.random() < dt * 30) particle(n.x, n.y + 0.2, n.z, 0, 0.6, 0, 0.3, 0.1, n.ticks * grenade.STEP < 0.5 ? '#ff5030' : '#cccccc');
     if (!n.warn) { n.warn = true; for (const q of G.peds) if (Math.hypot(q.x - n.x - n.vx * 0.8, q.z - n.z - n.vz * 0.8) < 9 && Math.random() < 0.7) q.panic(n.x + n.vx * 0.8, n.z + n.vz * 0.8, true); }
-    if (n.t <= 0) { scene.remove(n.m); nades.splice(i, 1); explosion(n.x, n.z, 7.5, 150, n.by); }
+    if (!n.ticks) { scene.remove(n.m); nades.splice(i, 1); explosion(n.x, n.z, grenade.BLAST_RADIUS, 150, n.by); }
   }
 }
 

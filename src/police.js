@@ -9,7 +9,7 @@ import { Car, aiInit, placeOnEdge, removeCar, setPursuit, pursue, laneAt } from 
 import { Ped, WEAPONS, shoot } from './people.js';
 import { copOutfit } from './chars.js';
 import { bark, bubble } from './barks.js';
-import { hitCraft } from './craft.js';
+import { fireFromAir } from './gunfire.js';
 
 export const wanted = { points: 0, stars: 0, lostT: 0, blink: false, spawnT: 0, lx: 0, lz: 0, lvx: 0, lvz: 0, seen: false, blockT: 20, car: null, searchR: 30, suspect: 0, shotT: -99 };
 const TH = [0, 12, 60, 150, 300, 550, 900];
@@ -347,13 +347,7 @@ function updateHeli(dt, pp) {
     h.fireT = 0.18; h.burst = (h.burst || 0) + 1;
     if (h.burst > 6) { h.burst = 0; h.fireT = 1.8; }
     const tx = pp.x + (Math.random() - 0.5) * 3, tz = pp.z + (Math.random() - 0.5) * 3;
-    tracer(h.x, H_Y - 1, h.z, tx, G.playerCraft ? G.playerCraft.y + 0.8 : 0.8, tz); sfx('rifle', h.x, h.z, 0.7);
-    if (Math.random() < (G.player.inCar ? 0.5 : 0.3)) {
-      if (G.playerCar) G.playerCar.damage(5);
-      else if (G.playerCraft) hitCraft(5);
-      else G.player.hurt(6, h.x, h.z, 'cop', 'bullet', 'torso');
-    }
-    else particle(tx, 0.3, tz, 0, 1.5, 0, 0.4, 0.25, '#b8ae98', { s1: 0.6, drag: 3 });
+    fireFromAir(h, tx, (pp.y || 0) + 0.8, tz);
   }
 }
 // cops storm the building you're hiding in
@@ -375,8 +369,7 @@ function fireAt(p, dt, d, los) {
   if (friendly(p, p.aim, d)) { p.side *= -1; p.fireT = 0.4; return; }
   if (p.clip <= 0) { p.clip = p.swat ? 24 : 9; p.fireT = 1.7; p.reloadT = 1.7; sfx('reload', p.x, p.z); return; }
   const g = p.gunType === 4 ? SWAT_RIFLE : p.gunType === 2 ? SWAT_SMG : COP_GUN;
-  const hit = shoot(p, p.aim + (Math.random() - 0.5) * (0.05 + mv * 0.16), g); p.clip--;
-  if (!hit && G.playerCraft && G.playerCraft.y < 2.5 && d < 28 && Math.random() < 0.55) hitCraft(g.dmg * 0.35);
+  shoot(p, p.aim + (Math.random() - 0.5) * (0.05 + mv * 0.16), g); p.clip--;
   p.burst = (p.burst || (p.swat ? 5 : 2 + ((Math.random() * 2) | 0))) - 1;
   p.fireT = p.burst > 0 ? (p.swat ? 0.11 : 0.24) : 0.8 + Math.random() * 1.1 - wanted.stars * 0.07;
   if (p.burst <= 0) { p.burst = 0; if (Math.random() < 0.15) bark(p, 'shots'); }

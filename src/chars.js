@@ -102,6 +102,13 @@ function drawBody(p) {
     L.compose(V.set(p.x, r.cy, p.z), Q.setFromEuler(E.set(r.pitch, p.yaw, r.roll, 'YXZ')), ONE);
     root.multiplyMatrices(L, T.makeTranslation(0, -0.9 * Hs * CS, 0));
     root.multiply(T.makeScale(CS, CS, CS));
+  } else if (p.evading) {
+    // Rotate the tucked body around its hips, lowering the pivot in mid-roll.
+    const u = p.rollPhase, pivot = 0.86 * Hs * CS;
+    const lift = pivot - 0.42 * Math.sin(Math.PI * u);
+    L.compose(V.set(p.x, p.y + lift, p.z), Q.setFromEuler(E.set(u * 2 * Math.PI, p.rollYaw, 0, 'YXZ')), ONE);
+    root.multiplyMatrices(L, T.makeTranslation(0, -pivot, 0));
+    root.multiply(T.makeScale(CS, CS, CS));
   } else {
     L.compose(V.set(p.x, p.y + (pose.bob - pose.crouch) * CS, p.z), Q.setFromEuler(E.set(0, p.yaw, 0, 'YXZ')), SV.set(CS, CS, CS));
     root.copy(L);
@@ -112,7 +119,7 @@ function drawBody(p) {
   // legs
   for (const s of [1, -1]) {
     const key = s > 0 ? 'legL' : 'legR';
-    const hip = child(STACK[1], root, s * 0.1 * w, hipY, 0, s > 0 ? pose.legL : pose.legR, 0, s * pose.legOut);
+    const hip = child(STACK[1], root, s * 0.1 * w, hipY, 0, s > 0 ? pose.legL : pose.legR, 0, s * (pose.legOut - pose.strafe));
     if (lost[key]) { box(hip, 0, -0.03, 0, 0.15 * w, 0.06, 0.17 * dd, RED); continue; }
     const legC = o.skirt ? o.skin : o.pants;
     box(hip, 0, -0.21 * Hs, 0, 0.15 * w, 0.42 * Hs, 0.17 * dd, legC);

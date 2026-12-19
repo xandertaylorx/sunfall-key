@@ -4,8 +4,8 @@ import * as THREE from 'three';
 export { THREE };
 
 export const G = {
-  time: 0, cars: [], peds: [], player: null, playerCar: null, playerCraft: null,
-  keys: {}, pressed: {}, mouse: { sx: 0, sy: 0, down: false, clicked: false, aim: new THREE.Vector3() },
+  time: 0, focus: 0, cars: [], peds: [], player: null, playerCar: null, playerCraft: null,
+  keys: {}, pressed: {}, mouse: { sx: innerWidth / 2, sy: innerHeight / 2, focus: false, down: false, clicked: false, aim: new THREE.Vector3() },
   tod: 16.4, night: 0, shake: 0, tint: new THREE.Color(1, 1, 1),
   state: 'title', stateT: 0, timeScale: 1, hitstop: 0, slowT: 0, kx: 0, kz: 0, rain: 0, bloomK: 0, hurtT: 0, station: 1, tintMats: [], arrest: 0, fn: {},
 };
@@ -164,9 +164,14 @@ export function updateCamera(target) {
 }
 export function decayShake(dt) {
   G.shake *= Math.pow(0.008, dt);
-  const h = Math.min(dt, 0.033);
-  kickV.x += (-G.kx * 420 - kickV.x * 30) * h; kickV.z += (-G.kz * 420 - kickV.z * 30) * h;
-  G.kx += kickV.x * h; G.kz += kickV.z * h;
+  // Exact damped spring step: a shot has the same kick at 30 and 144 Hz.
+  const omega = Math.sqrt(420 - 15 ** 2), decay = Math.exp(-15 * dt);
+  const sin = decay * Math.sin(omega * dt) / omega, cos = decay * Math.cos(omega * dt);
+  const x = G.kx, z = G.kz;
+  G.kx = x * (cos + 15 * sin) + kickV.x * sin;
+  G.kz = z * (cos + 15 * sin) + kickV.z * sin;
+  kickV.x = kickV.x * (cos - 15 * sin) - 420 * x * sin;
+  kickV.z = kickV.z * (cos - 15 * sin) - 420 * z * sin;
 }
 
 export function render() {
@@ -311,11 +316,11 @@ export function growDecal(i, size, x, z) {
 const tracers = [], trG = new THREE.BoxGeometry(0.1, 0.1, 1), trV = new THREE.Vector3(), trW = new THREE.Vector3();
 for (let i = 0; i < 64; i++) { const l = new THREE.Mesh(trG, new THREE.MeshBasicMaterial({ color: '#fff2b0', transparent: true })); l.visible = false; l.frustumCulled = false; scene.add(l); tracers.push({ l, life: 0, max: 1, a: new THREE.Vector3(), b: new THREE.Vector3() }); }
 let trIdx = 0;
-export function tracer(x0, y0, z0, x1, y1, z1, color = '#fff2b0') {
+export function tracer(x0, y0, z0, x1, y1, z1, color = '#fff2b0', swept = false) {
   const t = tracers[trIdx]; trIdx = (trIdx + 1) % tracers.length; t.a.set(x0, y0, z0); t.b.set(x1, y1, z1);
-  t.l.material.color.set(color).multiplyScalar(1.8); t.l.visible = true; t.life = t.max = 0.035 + t.a.distanceTo(t.b) * 0.0011; placeTracer(t);
+  t.l.material.color.set(color).multiplyScalar(1.8); t.l.visible = true; t.swept = swept; t.life = t.max = swept ? 0.026 : 0.035 + t.a.distanceTo(t.b) * 0.0011; placeTracer(t);
 }
-function placeTracer(t) { const k = 1 - Math.max(0, t.life) / t.max, h = Math.min(1, k * 1.6 + 0.45), q = Math.max(0, h - 0.62); trV.lerpVectors(t.a, t.b, q); trW.lerpVectors(t.a, t.b, h); t.l.position.copy(trV).add(trW).multiplyScalar(0.5); t.l.lookAt(trW); t.l.scale.set(1, 1, Math.max(0.2, trV.distanceTo(trW))); t.l.material.opacity = 1 - k * 0.6; }
+function placeTracer(t) { const k = 1 - Math.max(0, t.life) / t.max, h = t.swept ? 1 : Math.min(1, k * 1.6 + 0.45), q = t.swept ? k : Math.max(0, h - 0.62); trV.lerpVectors(t.a, t.b, q); trW.lerpVectors(t.a, t.b, h); t.l.position.copy(trV).add(trW).multiplyScalar(0.5); t.l.lookAt(trW); t.l.scale.set(1, 1, Math.max(0.2, trV.distanceTo(trW))); t.l.material.opacity = 1 - k * 0.6; }
 export function updateTracers(dt) { for (const t of tracers) if (t.life > 0) { t.life -= dt; placeTracer(t); if (t.life <= 0) t.l.visible = false; } }
 
 // ---------- shockwave rings ----------

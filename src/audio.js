@@ -97,6 +97,10 @@ function bakeAll() {
   BUF.crash = many(4, () => metal(0.95, 12, 190, 3100, 0.12, 2.2, 1.8));
   BUF.bigcrash = many(3, () => metal(1.7, 18, 110, 3600, 0.24, 3.0, 2.8));
   BUF.clang = many(4, () => metal(0.35, 5, 900, 5200, 0.07, 0.6, 0));
+  BUF.whiz = many(3, () => {
+    const f = svf();
+    return bake(0.14, t => f(rnd(), 4700 * Math.exp(-11 * t), 0.12)[1] * env(t, 0.009, 0.038));
+  });
   BUF.ping = many(4, () => { const f0 = 1900 + Math.random() * 1600; return bake(0.4, (t) => Math.sin(TAU * f0 * (t - t * t * 0.7)) * Math.exp(-t * 12) + rnd() * Math.exp(-t * 110) * 0.8); });
   BUF.glass = many(3, () => { const P = many(26, () => [2400 + Math.random() * 6500, Math.random() ** 1.6 * 0.5, 20 + Math.random() * 45]), f = svf(); return bake(0.9, (t) => { let o = f(rnd(), 5200, 0.5)[2] * Math.exp(-t * 26) * 2.2; for (const [fr, s, d] of P) if (t > s) o += Math.sin(TAU * fr * t) * Math.exp(-(t - s) * d) * 0.35; return o; }); });
   BUF.wood = many(3, () => { const f = svf(); return bake(0.35, (t) => sat(f(rnd(), 650 + 900 * Math.exp(-t * 40), 0.3)[1] * env(t, 0.001, 0.05) * 3, 2)); });
@@ -190,12 +194,13 @@ export const __buffers = BUF; // for inspecting levels from the console
 // ---------- one-shots ----------
 // name: [buffer, volume, reach in metres, reverb send, pitch spread]
 const MAP = {
+  whiz: ['whiz', 0.31, 8, 0.1, 0.15],
   pistol: ['pistol', 0.8, 120, 0.5, 0.05], smg: ['smg', 0.62, 110, 0.35, 0.06], rifle: ['rifle', 0.95, 150, 0.6, 0.04], shotgun: ['shotgun', 1.1, 140, 0.65, 0.04],
   boom: ['boom', 1.5, 260, 0.7, 0.1], crash: ['crash', 0.85, 90, 0.3, 0.12], bigcrash: ['bigcrash', 1.15, 130, 0.45, 0.1], bump: ['bump', 0.5, 60, 0.12, 0.2], clang: ['clang', 0.4, 60, 0.2, 0.2], ping: ['ping', 0.4, 60, 0.25, 0.2], glass: ['glass', 0.55, 70, 0.22, 0.12], wood: ['wood', 0.6, 60, 0.2, 0.2],
   impact: ['impact', 0.4, 55, 0.15, 0.2], flesh: ['flesh', 0.62, 50, 0.08, 0.15], punch: ['punch', 0.85, 45, 0.1, 0.12], swing: ['swing', 0.35, 25, 0.02, 0.15], splat: ['splat', 0.5, 45, 0.08, 0.2], thud: ['thud', 0.6, 50, 0.1, 0.15],
   step: ['step', 0.16, 18, 0.03, 0.2], stepsoft: ['stepsoft', 0.12, 16, 0, 0.2], shell: ['shell', 0.12, 18, 0.05, 0.15], door: ['door', 0.5, 40, 0.1, 0.08], pump: ['pump', 0.4, 25, 0.05, 0.05], reload: ['reload', 0.4, 25, 0.05, 0.06], empty: ['empty', 0.4, 15, 0, 0.05],
   splash: ['splash', 0.7, 70, 0.15, 0.1], bite: ['bite', 0.9, 40, 0.05, 0.1], taser: ['taser', 0.45, 40, 0.1, 0.04], horn: ['horn', 0.3, 90, 0.25, 0.04], ring: ['ring', 0.22, 45, 0.12, 0], gull: ['gull', 0.12, 90, 0.5, 0.15],
-  buy: ['buy', 0.3], cash: ['cash', 0.3], star: ['star', 0.4], win: ['win', 0.45], fail: ['fail', 0.45], check: ['check', 0.35], kill: ['kill', 0.16],
+  buy: ['buy', 0.3], cash: ['cash', 0.3], star: ['star', 0.4], win: ['win', 0.45], fail: ['fail', 0.45], check: ['check', 0.35], kill: ['kill', 0.16], confirm: ['kill', 0.085, 10, 0, 0.02],
   shout: ['shout', 0.5, 60, 0.25, 0.1], skid: null,
 };
 for (const s of ['M', 'F']) { MAP['scream' + s] = ['scream' + s, 0.5, 70, 0.3, 0.12]; MAP['ow' + s] = ['ow' + s, 0.45, 45, 0.12, 0.12]; MAP['hey' + s] = ['hey' + s, 0.4, 45, 0.15, 0.12]; MAP['talk' + s] = ['talk' + s, 0.2, 18, 0.05, 0.1]; }
